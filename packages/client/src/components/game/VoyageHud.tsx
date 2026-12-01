@@ -552,25 +552,35 @@ export function VoyageDrawer({ open, title, side = "right", onClose, children }:
 
   if (!open) return null;
   return (
-    <aside
-      data-game-skip-bg-nav="true"
-      className={cn(
-        "pointer-events-auto absolute top-0 bottom-0 z-40 hidden w-[min(26rem,40vw)] flex-col border-white/10 bg-zinc-950/85 text-white shadow-2xl shadow-black/60 backdrop-blur-xl md:flex",
-        side === "right" ? "right-0 border-l" : "left-0 border-r",
-      )}
-    >
-      <header className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-        <h2 className="text-base font-semibold tracking-wide">{title}</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-white/80 transition-colors hover:bg-white/20 hover:text-white"
-          aria-label="Close"
-        >
-          <X size={14} />
-        </button>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">{children}</div>
-    </aside>
+    <>
+      {/* Click anywhere outside the panel to close it. */}
+      <div
+        data-game-skip-bg-nav="true"
+        className="pointer-events-auto absolute inset-0 z-[60] hidden bg-black/25 md:block"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside
+        data-game-skip-bg-nav="true"
+        className={cn(
+          // Starts below the top-right game controls so its header and close button are never covered.
+          "pointer-events-auto absolute top-14 bottom-3 z-[61] hidden w-[min(28rem,42vw)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-zinc-950/90 text-white shadow-2xl shadow-black/60 backdrop-blur-xl md:flex",
+          side === "right" ? "right-3" : "left-3",
+        )}
+      >
+        <header className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+          <h2 className="text-base font-semibold tracking-wide">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-white/80 transition-colors hover:bg-white/20 hover:text-white"
+            aria-label="Close"
+          >
+            <X size={14} />
+          </button>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">{children}</div>
+      </aside>
+    </>
   );
 }

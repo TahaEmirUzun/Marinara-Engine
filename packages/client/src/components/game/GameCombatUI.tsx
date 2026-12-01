@@ -612,6 +612,9 @@ const INTRO_DURATION_MS = 1500;
 const COMBAT_ACTION_DELAY_MS = 1800;
 const COMBAT_REACTION_DELAY_MS = 2200;
 const COMBAT_ACTION_START_DELAY_MS = 400;
+// Fork voyage-ui: a directed fight's new log lines are played one at a time, so a foe's turn can be followed.
+const DIRECTED_BLOW_DELAY_MS = 1500;
+const DIRECTED_LINE_DELAY_MS = 750;
 
 /** Element‐to‐color mapping for aura badges. */
 const ELEMENT_AURA_COLORS: Record<string, string> = {
@@ -912,6 +915,17 @@ export function GameCombatUI({
   // A directed fight's own log, new lines only, each blow told as prose. What was on the log when the
   // fight opened (a fight read back) is shown as it was, never sent for narration again.
   const directedLog = directed?.log;
+  const directedPlayback = useRef<
+    Array<{
+      text: string;
+      tone: CombatLogEntry["tone"];
+      told?: { beat: string; tail: string };
+      params?: Record<string, string | number>;
+    }>
+  >([]);
+  const directedPlaybackBusy = useRef(false);
+  const [directedPlaybackTick, setDirectedPlaybackTick] = useState(0);
+  const [directedPlaybackDone, setDirectedPlaybackDone] = useState(0);
   const directedLogSeen = useRef<number | null>(null);
   // Blows wait here until the player's next choice, the round's end or the fight's end, so one request
   // tells them all even when the director stops between them (a GM decision, a reaction).
@@ -949,12 +963,18 @@ export function GameCombatUI({
         beats.push(beat);
         blow = { id: beat.id, text: entry.text, beat: beat.id, tail: directedLogTail(entry.params!, beat, localizeUi) };
       }
-      appendCombatLog(
-        entry.text,
-        entry.kind === "action" ? "action" : entry.kind === "status" ? "status" : "system",
-        beat ? { beat: beat.id, tail: directedLogTail(entry.params!, beat, localizeUi) } : undefined,
-      );
+      const tone: CombatLogEntry["tone"] =
+        entry.kind === "action" ? "action" : entry.kind === "status" ? "status" : "system";
+      const told = beat ? { beat: beat.id, tail: directedLogTail(entry.params!, beat, localizeUi) } : undefined;
+      if (first) {
+        appendCombatLog(entry.text, tone, told);
+      } else {
+        // Fork voyage-ui: played back one line at a time below; the stage keeps its old HP until then.
+        directedPlayback.current.push({ text: entry.text, tone, told, params: entry.params });
+        directedPlaybackBusy.current = true;
+      }
     }
+    if (!first && directedPlayback.current.length) setDirectedPlaybackTick((tick) => tick + 1);
     if (beats.length) {
       const round = directed?.round ?? 0;
       if (round !== directedPending.current.round) flushDirected();
@@ -1435,6 +1455,7 @@ export function GameCombatUI({
     ) : null;
 
   useEffect(() => {
+    if (directedPlaybackBusy.current) return;
     if (phase !== "resolving" && phase !== "animating" && initialParty !== lastPartyProp.current) {
       lastPartyProp.current = initialParty;
       setParty(initialParty);
@@ -1442,6 +1463,7 @@ export function GameCombatUI({
   }, [initialParty, phase]);
 
   useEffect(() => {
+    if (directedPlaybackBusy.current) return;
     if (phase !== "resolving" && phase !== "animating" && initialEnemies !== lastEnemiesProp.current) {
       lastEnemiesProp.current = initialEnemies;
       setEnemies(initialEnemies);
@@ -1454,6 +1476,8 @@ export function GameCombatUI({
     directedCanAct = directed?.canAct;
   useEffect(() => {
     if (directedRound === undefined) return;
+    // Fork voyage-ui: wait for the blows to play out, then show where the fight stands.
+    if (directedPlaybackBusy.current) return;
     setParty(initialParty);
     setEnemies(initialEnemies);
     setRound(directedRound);
@@ -1468,7 +1492,15 @@ export function GameCombatUI({
             ? "player-turn"
             : "resolving",
     );
-  }, [directedRound, directedActorId, directedOutcome, directedCanAct, initialParty, initialEnemies]);
+  }, [
+    directedRound,
+    directedActorId,
+    directedOutcome,
+    directedCanAct,
+    initialParty,
+    initialEnemies,
+    directedPlaybackDone,
+  ]);
 
   // ── Intro phase ──
   useEffect(() => {
@@ -1638,6 +1670,65 @@ export function GameCombatUI({
     setParty((prev) => prev.map((c) => (c.id === id ? { ...c, hp: Math.max(0, newHp) } : c)));
     setEnemies((prev) => prev.map((c) => (c.id === id ? { ...c, hp: Math.max(0, newHp) } : c)));
   }, []);
+
+  // ── Fork voyage-ui: play a directed fight's new lines one at a time ──
+  const stageRef = useRef<Combatant[]>([]);
+  stageRef.current = [...party, ...enemies];
+  useEffect(() => {
+    if (directedPlaybackTick === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+    const step = () => {
+      if (cancelled) return;
+      const line = directedPlayback.current.shift();
+      if (!line) {
+        directedPlaybackBusy.current = false;
+        setDirectedPlaybackDone((done) => done + 1);
+        return;
+      }
+      setPhase((current) => (current === "victory" || current === "defeat" ? current : "animating"));
+      appendCombatLog(line.text, line.tone, line.told);
+      const params = line.params;
+      const target =
+        params && typeof params.target === "string"
+          ? stageRef.current.find((c) => c.name.trim().toLowerCase() === String(params.target).trim().toLowerCase())
+          : undefined;
+      const isBlow = line.tone === "action" && !!target;
+      if (isBlow && target && params) {
+        const raw = String(params.amount ?? "");
+        const amount = Number(raw.replace(/[^0-9.]/g, "")) || 0;
+        const outcome = String(params.outcome ?? "");
+        const isMiss = outcome === "miss";
+        const isHeal = outcome === "heal" || raw.startsWith("+");
+        spawnDamage(target.id, amount, outcome === "critical", isMiss, undefined, isHeal);
+        if (isMiss) playSfx(COMBAT_SFX.miss);
+        else if (outcome === "critical") playSfx(COMBAT_SFX.criticalHit);
+        else playSfx(COMBAT_SFX.hit);
+        if (!isMiss && amount > 0) {
+          const nextHp = isHeal ? Math.min(target.maxHp, target.hp + amount) : target.hp - amount;
+          updateCombatantHp(target.id, nextHp);
+        }
+      }
+      // Lines like "User takes 2 from bleed." carry no params: find the fighter by name in the text.
+      if (!isBlow && line.tone !== "action") {
+        const tick = /^(.+?) takes (\d+) from /i.exec(line.text);
+        const who = tick
+          ? stageRef.current.find((c) => c.name.trim().toLowerCase() === tick[1]!.trim().toLowerCase())
+          : undefined;
+        if (tick && who) {
+          const amount = Number(tick[2]);
+          spawnDamage(who.id, amount, false, false, undefined, false);
+          updateCombatantHp(who.id, who.hp - amount);
+        }
+      }
+      timer = setTimeout(step, isBlow ? DIRECTED_BLOW_DELAY_MS : DIRECTED_LINE_DELAY_MS);
+    };
+    timer = setTimeout(step, COMBAT_ACTION_START_DELAY_MS);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [directedPlaybackTick, appendCombatLog, spawnDamage, playSfx, updateCombatantHp]);
 
   // ── Apply round end — check victory/defeat ──
   const applyRoundEnd = useCallback(
@@ -3907,8 +3998,10 @@ function CombatantCard({
             !isKo &&
             "cursor-pointer border-amber-400/60 hover:border-amber-400 hover:shadow-[0_0_20px_rgba(251,191,36,0.2)]",
           isActive && !isKo && "border-white/40 shadow-[0_0_16px_rgba(255,255,255,0.1)]",
-          !isTargetable && !isActive && "border-white/10",
-          side === "enemy" ? "bg-red-500/10" : "bg-blue-500/10",
+          // Fork voyage-ui: a solid card, readable on a bright background.
+          "shadow-[0_6px_24px_rgba(0,0,0,0.55)]",
+          side === "enemy" ? "bg-gradient-to-b from-red-950 to-zinc-950" : "bg-gradient-to-b from-sky-950 to-zinc-950",
+          !isTargetable && !isActive && (side === "enemy" ? "border-red-400/50" : "border-sky-400/50"),
           impactTone === "critical" && "game-combatant-impact--critical",
           impactTone === "hit" && "game-combatant-impact--hit",
           impactTone === "reaction" && "game-combatant-impact--reaction",
@@ -3923,7 +4016,7 @@ function CombatantCard({
             imageClassName="h-full w-full rounded-lg object-cover"
             textClassName={cn(
               compact ? "text-lg font-bold" : "text-xl font-bold sm:text-2xl xl:text-3xl",
-              side === "enemy" ? "text-red-300/60" : "text-blue-300/60",
+              side === "enemy" ? "text-red-200" : "text-sky-200",
             )}
             emojiClassName={compact ? "text-2xl leading-none" : "text-2xl leading-none sm:text-3xl xl:text-4xl"}
           />
@@ -3984,7 +4077,10 @@ function CombatantCard({
       {/* Name + Level */}
       <div className="mt-1.5 flex max-w-[var(--combat-info-width)] min-w-0 items-center gap-1">
         <span
-          className={cn("truncate text-[0.68rem] font-semibold sm:text-xs", isKo ? "text-white/30" : "text-white/90")}
+          className={cn(
+            "truncate rounded bg-black/55 px-1 text-[0.68rem] font-semibold sm:text-xs",
+            isKo ? "text-white/40" : "text-white",
+          )}
         >
           {combatant.name}
         </span>
@@ -3998,13 +4094,18 @@ function CombatantCard({
       <div className="mt-1 w-[var(--combat-info-width)]">
         <div className="flex items-center gap-1">
           <Heart size={9} className={cn(isKo ? "text-white/20" : "text-red-400")} />
-          <div className={cn("h-2 flex-1 overflow-hidden rounded-full bg-white/10", !isKo && `shadow-sm ${hpGlow}`)}>
+          <div
+            className={cn(
+              "h-2 flex-1 overflow-hidden rounded-full bg-black/60 ring-1 ring-white/15",
+              !isKo && `shadow-sm ${hpGlow}`,
+            )}
+          >
             <div
               className={cn("h-full rounded-full transition-all duration-500 ease-out", hpColor)}
               style={{ width: `${hpPercent}%` }}
             />
           </div>
-          <span className="min-w-[2.5rem] text-right text-[0.55rem] tabular-nums text-white/50">
+          <span className="min-w-[2.5rem] text-right text-[0.55rem] tabular-nums font-semibold text-white [text-shadow:0_1px_2px_#000]">
             {combatant.hp}/{combatant.maxHp}
           </span>
         </div>
@@ -4013,7 +4114,7 @@ function CombatantCard({
         {!slim && combatant.marinara && combatant.marinara.maxStamina > 0 && (
           <div className="mt-0.5 flex items-center gap-1">
             <Zap size={9} className="text-emerald-400" />
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/60 ring-1 ring-white/15">
               <div
                 className="h-full rounded-full bg-emerald-500 transition-all duration-500"
                 style={{
@@ -4021,7 +4122,7 @@ function CombatantCard({
                 }}
               />
             </div>
-            <span className="min-w-[2.5rem] text-right text-[0.55rem] tabular-nums text-white/40">
+            <span className="min-w-[2.5rem] text-right text-[0.55rem] tabular-nums font-semibold text-white/90 [text-shadow:0_1px_2px_#000]">
               {combatant.marinara.stamina}/{combatant.marinara.maxStamina}
             </span>
           </div>
@@ -4031,13 +4132,13 @@ function CombatantCard({
         {!slim && mpPercent !== null && (
           <div className="mt-0.5 flex items-center gap-1">
             <Droplets size={9} className="text-blue-400" />
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/60 ring-1 ring-white/15">
               <div
                 className="h-full rounded-full bg-blue-500 transition-all duration-500"
                 style={{ width: `${mpPercent}%` }}
               />
             </div>
-            <span className="min-w-[2.5rem] text-right text-[0.55rem] tabular-nums text-white/40">
+            <span className="min-w-[2.5rem] text-right text-[0.55rem] tabular-nums font-semibold text-white/90 [text-shadow:0_1px_2px_#000]">
               {combatant.mp}/{combatant.maxMp}
             </span>
           </div>

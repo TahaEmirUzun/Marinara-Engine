@@ -307,6 +307,7 @@ import { formatNarration } from "./game-narration-format";
 import { GameInput } from "./GameInput";
 import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
+import { VoyageCharacterPanel } from "./VoyageCharacterPanel";
 import { GameProgressClocks } from "./GameProgressClocks";
 import { GamePartyBar } from "./GamePartyBar";
 import { GameCharacterSheet } from "@/components/game/GameCharacterSheet";
@@ -3089,6 +3090,9 @@ function GameSurfaceComponent({
   // Fork voyage-ui: Voyage-style top bar + map drawer instead of the floating minimap.
   const [voyageLayout, setVoyageLayout] = useVoyageLayout();
   const [voyageMapOpen, setVoyageMapOpen] = useState(false);
+  // Which party member the Voyage Character panel shows, and whether the Journal panel is out.
+  const [voyageCharacterId, setVoyageCharacterId] = useState<string | null>(null);
+  const [voyageJournalOpen, setVoyageJournalOpen] = useState(false);
   // The Gallery drawer in an open Chat Settings window counts as an open game panel.
   const chatSettingsOpen = useFloatingWindowStore((state) => state.open[CHAT_SETTINGS_WINDOW_ID] === true);
   const galleryDrawerExpanded = useUIStore((state) => state.chatSettingsExpandedSections["game-gallery"] === true);
@@ -14174,31 +14178,97 @@ function GameSurfaceComponent({
                               (part, index, parts): part is string => Boolean(part) && parts.indexOf(part) === index,
                             )
                       }
-                      entries={buildVoyageHudEntries({
-                        partyMembers,
-                        partyCards,
-                        presentCharacters: gameSnapshot?.presentCharacters,
-                        playerStats: gameSnapshot?.playerStats?.stats,
-                        personaStats: gameSnapshot?.personaStats,
-                        combatParty: combatUiActive ? combatParty : null,
-                        combatEnemies: combatUiActive ? combatEnemies : null,
-                      })}
+                      entries={
+                        combatUiActive
+                          ? []
+                          : buildVoyageHudEntries({
+                              partyMembers,
+                              partyCards,
+                              presentCharacters: gameSnapshot?.presentCharacters,
+                              playerStats: gameSnapshot?.playerStats?.stats,
+                              personaStats: gameSnapshot?.personaStats,
+                              combatParty: combatUiActive ? combatParty : null,
+                              combatEnemies: combatUiActive ? combatEnemies : null,
+                            })
+                      }
                       sfxVolume={audioMuted || masterVolume === 0 ? 0 : getEffectiveVolume(masterVolume, sfxVolume)}
                       onOpenMember={(memberId) => {
-                        if (partyCards[memberId]) useGameModeStore.getState().openCharacterSheet(memberId);
+                        if (!partyCards[memberId]) return;
+                        setVoyageJournalOpen(false);
+                        setVoyageMapOpen(false);
+                        setVoyageCharacterId(memberId);
                       }}
                       onOpenCharacter={() => {
                         const player = partyMembers.find((member) => member.id.startsWith("persona:"));
                         const target = player && partyCards[player.id] ? player.id : partyMembers[0]?.id;
-                        if (target) useGameModeStore.getState().openCharacterSheet(target);
+                        if (!target) return;
+                        setVoyageJournalOpen(false);
+                        setVoyageMapOpen(false);
+                        setVoyageCharacterId((open) => (open ? null : target));
                       }}
                       onOpenJournal={() => {
-                        setSessionPanelTab("journal");
-                        useFloatingWindowStore.getState().openWindow(CHAT_CONTROL_WINDOW_IDS.session);
+                        setVoyageCharacterId(null);
+                        setVoyageMapOpen(false);
+                        setVoyageJournalOpen((open) => !open);
                       }}
                       mapOpen={voyageMapOpen}
-                      onToggleMap={() => setVoyageMapOpen((open) => !open)}
+                      onToggleMap={() => {
+                        setVoyageCharacterId(null);
+                        setVoyageJournalOpen(false);
+                        setVoyageMapOpen((open) => !open);
+                      }}
                     />
+                  )}
+                  {voyageLayout &&
+                    !replayActive &&
+                    !experienceOwnsGame &&
+                    voyageCharacterId &&
+                    partyCards[voyageCharacterId] && (
+                      <VoyageDrawer open side="left" title="Character" onClose={() => setVoyageCharacterId(null)}>
+                        {(() => {
+                          const card = partyCards[voyageCharacterId]!;
+                          const stored = findStoredGameCard(card.title);
+                          const holder = voyageCharacterId.startsWith("persona:") ? undefined : card.title;
+                          return (
+                            <VoyageCharacterPanel
+                              key={voyageCharacterId}
+                              card={card}
+                              progression={readMarinaraCardProgression(stored.cards[stored.index]?.marinara)}
+                              items={inventoryItems.filter(
+                                (stack) => gameInventoryBagKey(stack.holder) === gameInventoryBagKey(holder),
+                              )}
+                              onEditSheet={() => {
+                                const id = voyageCharacterId;
+                                setVoyageCharacterId(null);
+                                useGameModeStore.getState().openCharacterSheet(id);
+                              }}
+                            />
+                          );
+                        })()}
+                      </VoyageDrawer>
+                    )}
+                  {voyageLayout && !replayActive && !experienceOwnsGame && voyageJournalOpen && activeChatId && (
+                    <VoyageDrawer open side="left" title="Journal" onClose={() => setVoyageJournalOpen(false)}>
+                      <Suspense fallback={null}>
+                        <GameJournal
+                          chatId={activeChatId}
+                          rulesetPin={chatMeta.gameRuleset}
+                          hasWorld={Boolean(chatMeta.gameWorld)}
+                          canMakeWorld={canMakeWorld}
+                          worldRequest={makeWorldRequest}
+                          worldKit={gameKit}
+                          worldTurnKey={narrationTurnKey(latestAssistantMsg)}
+                          npcs={npcs}
+                          onClose={() => setVoyageJournalOpen(false)}
+                          onNpcPortraitClick={handleNpcPortraitClick}
+                          onNpcPortraitGenerate={handleNpcPortraitGenerate}
+                          npcPortraitGenerationEnabled={gameImageGenerationEnabled}
+                          generatingNpcPortraitNames={generatingNpcPortraitNames}
+                          onNpcRemove={handleRemoveNpcFromJournal}
+                          embedded
+                        />
+                      </Suspense>
+                    </VoyageDrawer>
                   )}
                   {voyageLayout && !replayActive && !experienceOwnsGame && (
                     <VoyageDrawer open={voyageMapOpen} title="Map" onClose={() => setVoyageMapOpen(false)}>
