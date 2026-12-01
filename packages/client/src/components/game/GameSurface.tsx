@@ -306,7 +306,7 @@ import { GameNarration } from "./GameNarration";
 import { formatNarration } from "./game-narration-format";
 import { GameInput } from "./GameInput";
 import { GameMapPanel, MobileMapButton } from "./GameMap";
-import { VoyageDrawer, VoyageTopBar, useVoyageLayout } from "./VoyageHud";
+import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { GameProgressClocks } from "./GameProgressClocks";
 import { GamePartyBar } from "./GamePartyBar";
 import { GameCharacterSheet } from "@/components/game/GameCharacterSheet";
@@ -14174,8 +14174,19 @@ function GameSurfaceComponent({
                               (part, index, parts): part is string => Boolean(part) && parts.indexOf(part) === index,
                             )
                       }
-                      partyMembers={partyMembers}
-                      partyCards={partyCards}
+                      entries={buildVoyageHudEntries({
+                        partyMembers,
+                        partyCards,
+                        presentCharacters: gameSnapshot?.presentCharacters,
+                        playerStats: gameSnapshot?.playerStats?.stats,
+                        personaStats: gameSnapshot?.personaStats,
+                        combatParty: combatUiActive ? combatParty : null,
+                        combatEnemies: combatUiActive ? combatEnemies : null,
+                      })}
+                      sfxVolume={audioMuted || masterVolume === 0 ? 0 : getEffectiveVolume(masterVolume, sfxVolume)}
+                      onOpenMember={(memberId) => {
+                        if (partyCards[memberId]) useGameModeStore.getState().openCharacterSheet(memberId);
+                      }}
                       onOpenCharacter={() => {
                         const player = partyMembers.find((member) => member.id.startsWith("persona:"));
                         const target = player && partyCards[player.id] ? player.id : partyMembers[0]?.id;
