@@ -393,13 +393,57 @@ function joinBareThoughtLines(lines: string[]): string[] {
 const MARKUP_ONLY_LINE_RE = /^(?=.*[*_~#=-])[*_~#=\-\s]+$/;
 
 /** Split a Game turn into the narration, dialogue and readable beats the narration screen shows. */
+/** Fork voyage-ui: bookkeeping blocks a small local model writes into the story by mistake
+ *  ("[characters] ... [/characters]", "[map] - ???", "<pin>", "PIN: 3934703"). The game's own tags are
+ *  read elsewhere; these are not ones it reads, so they are taken out of what the player sees. */
+const STRAY_BLOCK_NAMES =
+  "characters|character|map|pin|pins|state|status|tracker|trackers|inventory|quests?|npcs?|locations?|scene|memory|summary|notes|stats|party|world|journal";
+const STRAY_PAIRED_BLOCK = new RegExp(
+  `[\\[<]\\s*(${STRAY_BLOCK_NAMES})\\s*[\\]>][\\s\\S]*?[\\[<]\\s*\\/\\s*\\1\\s*[\\]>]`,
+  "gi",
+);
+const STRAY_TAG_LINE = new RegExp(`^\\s*[\\[<]\\s*\\/?\\s*(?:${STRAY_BLOCK_NAMES})\\s*[\\]>]\\s*$`, "i");
+const STRAY_PIN_LINE = /^\s*\**\s*PIN\s*\**\s*:\s*[\w-]+\s*$/i;
+const STRAY_PLACEHOLDER_LINE = /^\s*[-*•]?\s*\?{2,}\s*$/;
+
+export function stripStrayModelMarkup(content: string): string {
+  if (!content) return content;
+  const unpaired = content.replace(STRAY_PAIRED_BLOCK, "\n");
+  const lines = unpaired.split(/\r?\n/);
+  const kept: string[] = [];
+  // A lone opening tag ("[map]") takes the list under it with it, up to the next blank line.
+  let skippingList = false;
+  for (const line of lines) {
+    if (STRAY_TAG_LINE.test(line)) {
+      skippingList = !/^\s*[\[<]\s*\//.test(line);
+      continue;
+    }
+    if (skippingList) {
+      if (!line.trim()) {
+        skippingList = false;
+      } else if (
+        /^\s*[-*•]\s+/.test(line) ||
+        STRAY_PLACEHOLDER_LINE.test(line) ||
+        /^\s*[^:"“]{1,40}:\s*\S/.test(line)
+      ) {
+        continue;
+      } else {
+        skippingList = false;
+      }
+    }
+    if (STRAY_PIN_LINE.test(line) || STRAY_PLACEHOLDER_LINE.test(line)) continue;
+    kept.push(line);
+  }
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
 export function parseGameNarrationSegments(
   message: { id: string; content: string },
   extractInlineDialogue = true,
 ): GameNarrationTextSegment[] {
   // Use stripGmTagsKeepReadables so [Note:] and [Book:] stay inline for position-aware display.
   // Extract them first as placeholders so multi-line readables don't break line-based parsing.
-  const withReadables = stripGmTagsKeepReadables(message.content || "");
+  const withReadables = stripGmTagsKeepReadables(stripStrayModelMarkup(message.content || ""));
   const readableContents: Array<{ type: "note" | "book"; content: string }> = [];
   let source = withReadables;
   // Replace [Note: ...] and [Book: ...] with placeholders (balanced bracket aware)

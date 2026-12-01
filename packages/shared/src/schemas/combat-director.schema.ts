@@ -316,6 +316,9 @@ export const combatDirectorStartSchema = z.object({
   /** Whether a ruleset fight is fought on a board, which is what the game's Tactical combat
    *  preference asks for. The ruleset still has to say what a cell is worth. */
   positioned: z.boolean().optional(),
+  /** Fork voyage-ui: the player asked for this fight again; a finished fight under the same message is
+   *  set aside and a new one starts. */
+  rematch: z.boolean().optional(),
   mechanics: z
     .array(
       z.object({

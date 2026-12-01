@@ -308,6 +308,7 @@ import { GameInput } from "./GameInput";
 import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel } from "./VoyageCharacterPanel";
+import { markDirectedRematch } from "../../hooks/use-directed-combat";
 import { GameProgressClocks } from "./GameProgressClocks";
 import { GamePartyBar } from "./GamePartyBar";
 import { GameCharacterSheet } from "@/components/game/GameCharacterSheet";
@@ -3167,6 +3168,8 @@ function GameSurfaceComponent({
    *  is never ended twice, and the one directed fight just looked up and found not over yet, so the
    *  setup after the look goes ahead. */
   const endedDirectedFightRef = useRef<string | null>(null);
+  /** Fork voyage-ui: "chatId:messageId" of a fight the player asked to start again by hand. */
+  const directedRematchRef = useRef<string | null>(null);
   const directedFightLookedUpRef = useRef<string | null>(null);
   const handleCombatEndRef = useRef<(outcome: "victory" | "defeat" | "flee", summary: CombatSummary) => void>(() => {});
   /** Monotonic id for the CURRENT combat request; a stale completion whose id no longer matches bails.
@@ -9969,7 +9972,14 @@ function GameSurfaceComponent({
       // playtest 2026-10-30: a rejoined guest's "Guest Hero", not yet on the party list, took the
       // host's "persona:active" and no fight would open). Members named exactly as a unit claim it
       // first, so a name-variant match never takes the unit or its picture from them.
-      const party = Array.isArray(combatState.party) ? combatState.party : [];
+      // Fork voyage-ui: a local model often calls the player "User" or "You"; give them the player's own
+      // name, so the fight uses the player's card (class, level, gear) and its growth is saved to it.
+      const playerName = partyMembers.find((member) => member.id.startsWith("persona:"))?.name;
+      const party = (Array.isArray(combatState.party) ? combatState.party : []).map((member) =>
+        playerName && /^(user|you|me|player|\{\{user\}\}|the player|protagonist)$/i.test(member.name?.trim() ?? "")
+          ? { ...member, name: playerName }
+          : member,
+      );
       const isExact = (member: CombatPartyMember) =>
         hasExactNamedEntry(combatAvatarCandidates, member.name, (entry) => entry.name);
       const exactFirst = party
@@ -10004,7 +10014,7 @@ function GameSurfaceComponent({
         enemies: enemyCombatants.map((c) => ({ ...c, tactics: assignCombatTactics(c, seed) })),
       };
     },
-    [chatMeta.gameCharacterCards, combatAvatarCandidates, sessionNumber],
+    [chatMeta.gameCharacterCards, combatAvatarCandidates, sessionNumber, partyMembers],
   );
 
   useEffect(() => {
@@ -10114,7 +10124,14 @@ function GameSurfaceComponent({
       const directedFight = `${activeChatId}:${messageId}`;
       const lookedUp = directedFightLookedUpRef.current === directedFight;
       directedFightLookedUpRef.current = null;
-      if (combatSetupConfig?.combatDirector === true && !lookedUp) {
+      // Fork voyage-ui: the player pressed Combat (or Retry) again on a turn whose fight is over: a rematch.
+      const rematch = directedRematchRef.current === directedFight;
+      if (combatSetupConfig?.combatDirector === true && !lookedUp && rematch) {
+        directedRematchRef.current = null;
+        endedDirectedFightRef.current = null;
+        markDirectedRematch(activeChatId, messageId);
+        queryClient.removeQueries({ queryKey: ["directed-combat", activeChatId, messageId] });
+      } else if (combatSetupConfig?.combatDirector === true && !lookedUp) {
         if (endedDirectedFightRef.current === directedFight) {
           setQueuedCombatGeneration(null);
           setPreparedCombatState(null);
@@ -10368,6 +10385,7 @@ function GameSurfaceComponent({
       combatStyleSurface,
       effectiveCombatStyle,
       transitionGameState,
+      queryClient,
     ],
   );
 
@@ -10603,6 +10621,7 @@ function GameSurfaceComponent({
       setQueuedCombatGeneration({ messageId, notify, asked: true });
       setPreparedCombatState(null);
       setCombatGenerationError(null);
+      if (activeChatIdRef.current) directedRematchRef.current = `${activeChatIdRef.current}:${messageId}`;
       generateCombatRef.current(messageId, notify);
       return "started";
     },
@@ -14241,6 +14260,28 @@ function GameSurfaceComponent({
                                 const id = voyageCharacterId;
                                 setVoyageCharacterId(null);
                                 useGameModeStore.getState().openCharacterSheet(id);
+                              }}
+                              itemPlace={marinaraGameItemPlace(chatMeta)}
+                              onSetup={async ({ primary, role, description }) => {
+                                if (!activeChatId) return;
+                                await handleSaveCharacterSheet(card.title, {
+                                  shortDescription: description,
+                                  class: role,
+                                  abilities: [],
+                                  strengths: [],
+                                  weaknesses: [],
+                                  extra: {},
+                                });
+                                try {
+                                  await api.post("/game/combat/director/marinara/progression", {
+                                    chatId: activeChatId,
+                                    name: card.title,
+                                    primary,
+                                  });
+                                } catch (error) {
+                                  toast.error(error instanceof Error ? error.message : "Could not set the class.");
+                                }
+                                await queryClient.invalidateQueries({ queryKey: chatKeys.detail(activeChatId) });
                               }}
                             />
                           );

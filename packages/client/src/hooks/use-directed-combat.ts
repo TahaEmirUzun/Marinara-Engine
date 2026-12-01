@@ -39,6 +39,13 @@ export function isRulesetRefusal(error: unknown): boolean {
   return rulesetRefusalCode(error) !== undefined;
 }
 
+/** Fork voyage-ui: fights the player asked for again, by "chatId:anchor". The next start for one sends
+ *  `rematch`, so the server sets the finished fight aside instead of showing its end again. */
+const rematches = new Set<string>();
+export function markDirectedRematch(chatId: string, anchor: string) {
+  rematches.add(`${chatId}:${anchor}`);
+}
+
 export function useDirectedCombat(input: {
   chatId: string;
   anchor: string;
@@ -63,7 +70,11 @@ export function useDirectedCombat(input: {
   const query = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const result = await api.post<{ session: DirectedCombatView }>("/game/combat/director/start", initial.current);
+      const rematch = rematches.delete(`${initial.current.chatId}:${initial.current.anchor}`);
+      const result = await api.post<{ session: DirectedCombatView }>("/game/combat/director/start", {
+        ...initial.current,
+        ...(rematch ? { rematch: true } : {}),
+      });
       return result.session;
     },
     staleTime: 0,

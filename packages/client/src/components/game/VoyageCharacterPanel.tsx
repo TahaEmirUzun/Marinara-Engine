@@ -8,14 +8,22 @@
 // The full editable sheet stays one click away ("Edit sheet").
 // ──────────────────────────────────────────────
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Pencil, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Search, Sparkles } from "lucide-react";
 import {
+  MARINARA_ARCHETYPES,
   MARINARA_XP_PER_LEVEL,
   gameInventoryStackLabel,
   marinaraClass,
+  marinaraItemName,
+  marinaraPartyFighter,
   marinaraSkillById,
+  marinaraTierForLevel,
+  marinaraWornEquipment,
   type GameInventoryStack,
+  type MarinaraArchetype,
   type MarinaraCardProgression,
+  type MarinaraFighter,
+  type MarinaraItemPlace,
   type MarinaraSkillDef,
 } from "@marinara-engine/shared";
 import { cn, getAvatarCropStyle } from "../../lib/utils";
@@ -170,16 +178,46 @@ function Empty({ children }: { children: ReactNode }) {
 
 // ── Panel ──
 
+export interface VoyageCharacterSetup {
+  description: string;
+  role: string;
+  primary: MarinaraArchetype;
+}
+
 export interface VoyageCharacterPanelProps {
   card: CharacterSheetCard;
   progression?: MarinaraCardProgression;
   /** This character's stacks from the game bag. */
   items: GameInventoryStack[];
+  /** The game's item names (wuxia, fantasy, ...), for the gear the class kit gives. */
+  itemPlace?: MarinaraItemPlace;
   onEditSheet?: () => void;
+  /** Makes the card and its MRPG class for a character who has neither yet. */
+  onSetup?: (setup: VoyageCharacterSetup) => Promise<void>;
 }
 
-export function VoyageCharacterPanel({ card, progression, items, onEditSheet }: VoyageCharacterPanelProps) {
+/** What the character fights with: the class body plus gear and passives, as the fight bars show it. */
+function useFighter(card: CharacterSheetCard, progression?: MarinaraCardProgression): MarinaraFighter | undefined {
+  return useMemo(() => {
+    if (!progression) return undefined;
+    try {
+      return marinaraPartyFighter(card.title, card.title, progression);
+    } catch {
+      return undefined;
+    }
+  }, [card.title, progression]);
+}
+
+export function VoyageCharacterPanel({
+  card,
+  progression,
+  items,
+  itemPlace,
+  onEditSheet,
+  onSetup,
+}: VoyageCharacterPanelProps) {
   const [tab, setTab] = useState<Tab>("stats");
+  const needsSetup = !progression && !card.gameCard && !!onSetup;
   return (
     <div className="flex min-h-0 flex-col">
       <nav className="sticky top-0 z-10 -mx-3 -mt-3 mb-3 flex justify-center gap-5 border-b border-white/10 bg-zinc-950/95 px-3 pt-2 backdrop-blur">
@@ -197,8 +235,24 @@ export function VoyageCharacterPanel({ card, progression, items, onEditSheet }: 
           </button>
         ))}
       </nav>
-      {tab === "stats" && <StatsTab card={card} progression={progression} onEditSheet={onEditSheet} />}
-      {tab === "inventory" && <InventoryTab items={items} fallback={card.inventory} />}
+      {tab === "stats" && (
+        <>
+          <StatsTab card={card} progression={progression} onEditSheet={onEditSheet} />
+          {needsSetup && <SetupCard card={card} onSetup={onSetup!} />}
+        </>
+      )}
+      {tab !== "stats" && needsSetup && (
+        <button
+          type="button"
+          onClick={() => setTab("stats")}
+          className="mb-3 w-full rounded-xl border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-left text-sm text-amber-100 hover:bg-amber-400/15"
+        >
+          This character has no class yet. Set one up in Stats to fill skills, traits and abilities.
+        </button>
+      )}
+      {tab === "inventory" && (
+        <InventoryTab items={items} fallback={card.inventory} progression={progression} itemPlace={itemPlace} />
+      )}
       {tab === "skills" && <SkillsTab card={card} progression={progression} />}
       {tab === "traits" && <TraitsTab card={card} progression={progression} />}
       {tab === "abilities" && <AbilitiesTab card={card} progression={progression} />}
@@ -224,10 +278,16 @@ function StatsTab({
   const level = progression?.level ?? card.level ?? 1;
   const xp = progression ? progression.xp % MARINARA_XP_PER_LEVEL : null;
 
+  const fighter = useFighter(card, progression);
   const resources = useMemo(() => {
     const list: Array<{ name: string; value: number; max: number; color: string }> = [];
     const hp = card.gameCard?.rpgStats?.hp;
     if (hp && hp.max > 0) list.push({ name: "Health", value: hp.value, max: hp.max, color: "#22c55e" });
+    else if (fighter) list.push({ name: "Health", value: fighter.maxHp, max: fighter.maxHp, color: "#22c55e" });
+    if (fighter && fighter.maxStamina > 0)
+      list.push({ name: "Stamina", value: fighter.maxStamina, max: fighter.maxStamina, color: "#f59e0b" });
+    if (fighter && fighter.maxMp > 0)
+      list.push({ name: "Qi", value: fighter.maxMp, max: fighter.maxMp, color: "#3b82f6" });
     for (const pool of card.gameCard?.rpgStats?.pools ?? []) {
       if (HP_NAME.test(pool.name.trim()) && list.length) continue;
       list.push({ name: pool.name, value: pool.value, max: pool.max, color: pool.color || "#3b82f6" });
@@ -240,18 +300,18 @@ function StatsTab({
       list.push({ name: stat.name, value: stat.value, max: stat.max, color });
     }
     return list;
-  }, [card]);
+  }, [card, fighter]);
 
   const attributes = useMemo(() => {
     if (progression) {
-      return Object.entries(progression.stats)
+      return Object.entries(fighter?.stats ?? progression.stats)
         .filter(([key]) => key !== "hp")
         .map(([key, value]) => ({ name: STAT_LABELS[key] ?? key, value: Math.round(value) }));
     }
     const fromCard = card.gameCard?.rpgStats?.attributes ?? [];
     if (fromCard.length) return fromCard;
     return (card.stats ?? []).filter((s) => typeof s.max !== "number").map((s) => ({ name: s.name, value: s.value }));
-  }, [card, progression]);
+  }, [card, progression, fighter]);
 
   const background = [card.gameCard?.shortDescription, card.status].filter(Boolean).join("\n\n");
 
@@ -356,10 +416,27 @@ function StatsTab({
 function InventoryTab({
   items,
   fallback,
+  progression,
+  itemPlace,
 }: {
   items: GameInventoryStack[];
   fallback?: Array<{ name: string; quantity?: number }>;
+  progression?: MarinaraCardProgression;
+  itemPlace?: MarinaraItemPlace;
 }) {
+  // The class kit they fight with: what they put on, or their tier's standard piece for an empty slot.
+  const worn = useMemo(() => {
+    if (!progression) return [];
+    const archetype = marinaraClass(progression.activeClass)?.archetype ?? progression.primary;
+    const equipment = marinaraWornEquipment(archetype, marinaraTierForLevel(progression.level), progression.equipment);
+    const place = itemPlace ?? { setting: null };
+    const name = (id: string) => marinaraItemName(id, place);
+    return [
+      ...(equipment.weapon ? [{ key: `w:${equipment.weapon}`, name: name(equipment.weapon), slot: "Weapon" }] : []),
+      ...(equipment.armor ? [{ key: `a:${equipment.armor}`, name: name(equipment.armor), slot: "Armor" }] : []),
+      ...(equipment.accessories ?? []).map((id, i) => ({ key: `x:${id}:${i}`, name: name(id), slot: "Accessory" })),
+    ];
+  }, [progression, itemPlace]);
   const [query, setQuery] = useState("");
   const [chip, setChip] = useState<string>("all");
   const [view, setView] = useState<"inventory" | "equipped">("inventory");
@@ -428,7 +505,30 @@ function InventoryTab({
       </div>
 
       <div className="flex-1">
-        {shown.length === 0 && <Empty>{all.length ? "Nothing matches." : "The bag is empty."}</Empty>}
+        {worn.length > 0 && (chip === "all" || chip === "equipped") && !query.trim() && (
+          <div>
+            <SectionTitle>Worn gear</SectionTitle>
+            <div className="border-t border-white/[0.07]">
+              {worn.map((piece) => (
+                <Row
+                  key={piece.key}
+                  accent="#38bdf8"
+                  title={<span className="text-sky-200">{piece.name}</span>}
+                  detail={piece.slot}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+        {shown.length === 0 && worn.length === 0 && (
+          <Empty>
+            {view === "equipped" || chip === "equipped"
+              ? "Nothing equipped."
+              : all.length
+                ? "Nothing matches."
+                : "The bag is empty."}
+          </Empty>
+        )}
         {[...groups.entries()]
           .sort((a, b) => a[0].localeCompare(b[0]))
           .map(([label, list]) => (
@@ -720,6 +820,93 @@ function AbilitiesTab({ card, progression }: { card: CharacterSheetCard; progres
           <Row key={a} title={a} right={<ChevronRight size={15} className="text-white/30" />} />
         ))}
       </div>
+    </div>
+  );
+}
+
+// ── Setup (a character with no card and no class) ──
+
+/** How each MRPG tree reads in a cultivation story. */
+const TREE_FLAVOR: Record<MarinaraArchetype, string> = {
+  blade: "Sword cultivator: fast, hard-hitting blade arts.",
+  guard: "Body refiner: iron skin, protects the party.",
+  scout: "Shadow step: agile, strikes first, evades.",
+  marksman: "Hidden weapons and bows: strikes from afar.",
+  channeler: "Qi channeler: elemental spells, fire, frost, lightning.",
+  hexer: "Demonic arts: curses, poison, weakening foes.",
+  mender: "Alchemist healer: restores and purifies.",
+  herald: "Talisman master: buffs allies, rallies the party.",
+};
+
+function SetupCard({
+  card,
+  onSetup,
+}: {
+  card: CharacterSheetCard;
+  onSetup: (setup: VoyageCharacterSetup) => Promise<void>;
+}) {
+  const [primary, setPrimary] = useState<MarinaraArchetype>("blade");
+  const [role, setRole] = useState("Outer Disciple");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="mt-6 rounded-2xl border border-amber-300/25 bg-gradient-to-b from-amber-400/10 to-transparent p-4">
+      <div className="flex items-center gap-2 font-semibold text-amber-100">
+        <Sparkles size={16} /> Set up {card.title}
+      </div>
+      <p className="mt-1 text-xs text-white/60">
+        Pick a cultivation path. It gives {card.title} a class with stats, skills, gear and levels that grow after every
+        fight.
+      </p>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {MARINARA_ARCHETYPES.map((tree) => (
+          <button
+            key={tree}
+            type="button"
+            onClick={() => setPrimary(tree)}
+            className={cn(
+              "rounded-xl border p-2.5 text-left transition-colors",
+              primary === tree ? "border-amber-300/70 bg-amber-300/10" : "border-white/10 hover:border-white/30",
+            )}
+          >
+            <div className="text-sm font-medium text-white capitalize">{tree}</div>
+            <div className="mt-0.5 text-[0.7rem] leading-snug text-white/55">{TREE_FLAVOR[tree]}</div>
+          </button>
+        ))}
+      </div>
+      <label className="mt-3 block text-xs text-white/60">
+        Title / rank
+        <input
+          value={role}
+          onChange={(event) => setRole(event.target.value)}
+          className="mt-1 w-full rounded-lg bg-white/[0.06] px-3 py-2 text-sm text-white outline-none focus:bg-white/10"
+        />
+      </label>
+      <label className="mt-3 block text-xs text-white/60">
+        Background (optional)
+        <textarea
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+          rows={3}
+          placeholder="Who are they, where do they come from, what do they want?"
+          className="mt-1 w-full resize-none rounded-lg bg-white/[0.06] px-3 py-2 text-sm text-white outline-none placeholder:text-white/30 focus:bg-white/10"
+        />
+      </label>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await onSetup({ primary, role: role.trim(), description: description.trim() });
+          } finally {
+            setBusy(false);
+          }
+        }}
+        className="mt-4 w-full rounded-xl bg-amber-300 py-2.5 text-sm font-semibold text-black hover:bg-amber-200 disabled:opacity-50"
+      >
+        {busy ? "Setting up…" : "Begin cultivation"}
+      </button>
     </div>
   );
 }

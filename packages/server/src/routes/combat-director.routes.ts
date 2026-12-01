@@ -986,7 +986,20 @@ export async function combatDirectorRoutes(
         const anchor = await chats.getMessage(input.anchor);
         if (!anchor || anchor.chatId !== input.chatId)
           return reply.code(400).send({ error: "Battle anchor is not in this chat." });
-        const existing = await load(input.chatId, input.anchor);
+        let existing = await load(input.chatId, input.anchor);
+        if (existing && input.rematch && existing.state.outcome) {
+          // Fork voyage-ui: a rematch under the same message. The finished fight is kept, moved off the
+          // message's slot, and a new one starts in its place.
+          const row = await store.getByChatAndMessage(input.chatId, input.anchor, 0, COMBAT_DIRECTOR_NAMESPACE);
+          if (row)
+            await store.reanchor(
+              row.id,
+              input.anchor,
+              -1 - (Math.floor(Date.now() / 1000) % 1_000_000_000),
+              input.chatId,
+            );
+          existing = null;
+        }
         if (existing) {
           await seatRoomPlayers(input.chatId, existing.state);
           return { session: sessionView(existing.state, await rulesetSessionFor(input.chatId, existing.state)) };
