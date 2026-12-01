@@ -306,6 +306,7 @@ import { GameNarration } from "./GameNarration";
 import { formatNarration } from "./game-narration-format";
 import { GameInput } from "./GameInput";
 import { GameMapPanel, MobileMapButton } from "./GameMap";
+import { VoyageDrawer, VoyageTopBar, useVoyageLayout } from "./VoyageHud";
 import { GameProgressClocks } from "./GameProgressClocks";
 import { GamePartyBar } from "./GamePartyBar";
 import { GameCharacterSheet } from "@/components/game/GameCharacterSheet";
@@ -3085,6 +3086,9 @@ function GameSurfaceComponent({
   }, [useMusicDjPlayerMusic]);
 
   const [sessionPanelTab, setSessionPanelTab] = useState<"history" | "journal">("history");
+  // Fork voyage-ui: Voyage-style top bar + map drawer instead of the floating minimap.
+  const [voyageLayout, setVoyageLayout] = useVoyageLayout();
+  const [voyageMapOpen, setVoyageMapOpen] = useState(false);
   // The Gallery drawer in an open Chat Settings window counts as an open game panel.
   const chatSettingsOpen = useFloatingWindowStore((state) => state.open[CHAT_SETTINGS_WINDOW_ID] === true);
   const galleryDrawerExpanded = useUIStore((state) => state.chatSettingsExpandedSections["game-gallery"] === true);
@@ -14108,8 +14112,8 @@ function GameSurfaceComponent({
                       experienceOwnsGame && "hidden",
                     )}
                   >
-                    {/* Desktop: inline minimap */}
-                    <div className="hidden md:block">
+                    {/* Desktop: inline minimap (the Voyage layout moves it into the Map drawer) */}
+                    <div className={cn("hidden", !voyageLayout && "md:block")}>
                       <GameMapPanel
                         map={viewedMap}
                         maps={availableMaps}
@@ -14157,6 +14161,59 @@ function GameSurfaceComponent({
                       </div>
                     )}
                   </div>
+
+                  {/* Fork voyage-ui: centered top bar (day, place, party) and a right-side Map drawer */}
+                  {voyageLayout && !replayActive && !experienceOwnsGame && !combatOwnsTopChrome && (
+                    <VoyageTopBar
+                      day={currentGameDay}
+                      timeOfDay={gameSnapshot?.time ?? metaTime ?? null}
+                      breadcrumb={
+                        activeSpatialContext?.breadcrumb?.length
+                          ? activeSpatialContext.breadcrumb.map((crumb) => crumb.name)
+                          : [viewedMap?.name, gameSnapshot?.location].filter(
+                              (part, index, parts): part is string => Boolean(part) && parts.indexOf(part) === index,
+                            )
+                      }
+                      partyMembers={partyMembers}
+                      partyCards={partyCards}
+                      onOpenCharacter={() => {
+                        const player = partyMembers.find((member) => member.id.startsWith("persona:"));
+                        const target = player && partyCards[player.id] ? player.id : partyMembers[0]?.id;
+                        if (target) useGameModeStore.getState().openCharacterSheet(target);
+                      }}
+                      onOpenJournal={() => {
+                        setSessionPanelTab("journal");
+                        useFloatingWindowStore.getState().openWindow(CHAT_CONTROL_WINDOW_IDS.session);
+                      }}
+                      mapOpen={voyageMapOpen}
+                      onToggleMap={() => setVoyageMapOpen((open) => !open)}
+                    />
+                  )}
+                  {voyageLayout && !replayActive && !experienceOwnsGame && (
+                    <VoyageDrawer open={voyageMapOpen} title="Map" onClose={() => setVoyageMapOpen(false)}>
+                      <GameMapPanel
+                        docked
+                        map={viewedMap}
+                        maps={availableMaps}
+                        activeMapId={activeMapId}
+                        viewedMapId={effectiveViewedMapId}
+                        onViewedMapChange={handleViewedMapChange}
+                        onMove={handleMapMove}
+                        selectedPosition={viewedMapIsActive ? (pendingMapMove?.position ?? null) : null}
+                        onGenerateMap={handleGenerateMap}
+                        generateMapDisabled={isStreaming || !sessionInteractive}
+                        disabled={isStreaming || !narrationDone || !sessionInteractive}
+                        gameState={gameState}
+                        timeOfDay={gameSnapshot?.time ?? metaTime ?? null}
+                        day={currentGameDay}
+                        onDayChange={handleGameDayChange}
+                        onTimeChange={handleGameTimeChange}
+                        spatialContext={activeSpatialContext}
+                        spatialContextLoading={activeSpatialContextLoading}
+                        chatId={activeChatId}
+                      />
+                    </VoyageDrawer>
+                  )}
 
                   {/* Dynamic weather effects from tracked game state */}
                   {!replayActive &&
@@ -15288,6 +15345,16 @@ function GameSurfaceComponent({
                     <span>{overworldShown ? t("game.overworld.showScene") : t("game.overworld.show")}</span>
                   </button>
                 )}
+                <button
+                  onClick={() => {
+                    setVoyageLayout(!voyageLayout);
+                    setVoyageMapOpen(false);
+                  }}
+                  className={GAME_ACTION_MENU_ITEM}
+                >
+                  <MapIcon size={13} />
+                  <span>{voyageLayout ? "Voyage layout: on" : "Voyage layout: off"}</span>
+                </button>
                 {renderStoryboardBackgroundControls() && (
                   <div className={cn("flex items-center gap-0.5 px-1 pb-1", CHAT_TOOLBAR_ICON_GAP_CLASS)}>
                     {renderStoryboardBackgroundControls()}

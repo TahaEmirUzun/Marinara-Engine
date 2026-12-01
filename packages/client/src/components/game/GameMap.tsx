@@ -612,6 +612,8 @@ interface GameMapPanelProps extends GameMapProps {
   constraintsRef?: RefObject<HTMLElement | null>;
   /** A fight's board is up: the map keeps a folded-or-open state of its own there, folded at first. */
   inFight?: boolean;
+  /** Fork voyage-ui: shown inside a side drawer, so no drag, folding or fixed width. */
+  docked?: boolean;
 }
 
 /** Desktop: inline collapsible panel. */
@@ -636,17 +638,19 @@ export function GameMapPanel({
   chatId,
   constraintsRef,
   inFight,
+  docked = false,
 }: GameMapPanelProps) {
   const { t: localizeUi } = useUiTranslation();
   // Folded or open as the player last left it, kept apart for a fight: there the map starts folded,
   // so it does not lie over the fight board's edge.
-  const [collapsed, setCollapsed] = usePersistedPanelFlag(
+  const [storedCollapsed, setCollapsed] = usePersistedPanelFlag(
     chatId,
     inFight ? "map-collapsed-fight" : "map-collapsed",
     !!inFight,
   );
+  const collapsed = docked ? false : storedCollapsed;
   const [stateHovered, setStateHovered] = useState(false);
-  const [mapZoom, setMapZoom] = useState(1);
+  const [mapZoom, setMapZoom] = useState(docked ? 1.5 : 1);
   const [mapViewMode, setMapViewMode] = useState<GameMapViewMode>("world");
   const pendingSpatialTransition = useChatStore((state) => state.pendingSpatialTransitions.get(chatId) ?? null);
   const { locked, toggleLocked, resetPosition, x, y, handleDragEnd } = useDraggablePanel(chatId, "map");
@@ -704,19 +708,20 @@ export function GameMapPanel({
     <motion.div
       data-tour="game-map"
       data-game-skip-bg-nav="true"
-      drag={!locked}
+      drag={!docked && !locked}
       dragMomentum={false}
       dragElastic={0}
       dragConstraints={constraintsRef as RefObject<Element>}
       onDragEnd={handleDragEnd}
-      style={{ x, y }}
+      style={docked ? undefined : { x, y }}
       className={cn(
         GAME_MAP_PANEL_CLASS,
         "game-map-container flex flex-col gap-1 overflow-hidden p-2",
-        effectiveMapView === "world" ? "w-80" : "w-52",
-        effectiveMapView === "world" && "max-h-[min(34rem,60svh)]",
+        docked ? "w-full" : effectiveMapView === "world" ? "w-80" : "w-52",
+        !docked && effectiveMapView === "world" && "max-h-[min(34rem,60svh)]",
         // Cut corners drop the ring's box-shadow, so the frame carries the unlocked cue.
-        !locked &&
+        !docked &&
+          !locked &&
           "cursor-grab ring-1 ring-[var(--marinara-chat-chrome-focus-ring)] [--mari-chat-border:var(--marinara-chat-chrome-focus-ring)] active:cursor-grabbing",
       )}
     >
@@ -776,10 +781,14 @@ export function GameMapPanel({
             <ExternalLink size={11} />
           </button>
         )}
-        <PanelLockButton locked={locked} onToggle={toggleLocked} onReset={resetPosition} size={11} />
-        <span className="shrink-0 text-[var(--marinara-chat-chrome-button-text)]">
-          {collapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
-        </span>
+        {!docked && (
+          <>
+            <PanelLockButton locked={locked} onToggle={toggleLocked} onReset={resetPosition} size={11} />
+            <span className="shrink-0 text-[var(--marinara-chat-chrome-button-text)]">
+              {collapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+            </span>
+          </>
+        )}
       </div>
       {!collapsed && hasWorldMap && <GameMapViewTabs value={effectiveMapView} onChange={setMapViewMode} />}
       {!collapsed && effectiveMapView === "local" && mapOptions.length > 1 && (
