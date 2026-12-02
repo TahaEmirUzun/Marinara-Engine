@@ -667,7 +667,7 @@ function InventoryTab({ ctx }: { ctx: PanelContext }) {
           ))}
         </div>
       )}
-      <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+      <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
         {[["all", "All"], ["equipped", "Equipped"], ...categories.map((c) => [c, categoryLabels[c] ?? (c === "currency" ? "Currency" : "Other")])].map(
           ([id, label]) => (
             <button
@@ -976,9 +976,17 @@ function TraitsTab({ ctx }: { ctx: PanelContext }) {
         }
       >
         {entry?.summary && <p>{entry.summary}</p>}
-        {typeof row.notes === "string" && row.notes && row.notes !== entry?.summary && (
-          <p className="mt-1 text-[0.8rem] text-white/55">{row.notes}</p>
-        )}
+        {(() => {
+          // The row's notes start with what the chips already say; only the words after them are new.
+          const extra =
+            typeof row.notes === "string"
+              ? row.notes
+                  .split(" · ")
+                  .filter((part) => !/^([+-]\d|Trained:)/.test(part.trim()))
+                  .join(" · ")
+              : "";
+          return extra && extra !== entry?.summary ? <p className="mt-1 text-[0.8rem] text-white/55">{extra}</p> : null;
+        })()}
       </Expandable>
     );
   };

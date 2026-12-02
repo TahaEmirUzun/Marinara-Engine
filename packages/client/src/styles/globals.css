@@ -9371,3 +9371,13 @@ html[data-marinara-reduced-effects="true"] .mari-window {
     -webkit-user-drag: none;
   }
 }
+
+/* Fork voyage-ui: Voyage's quiet scrollbars inside the game's own panels (character, journal, map, HUD). */
+[data-game-skip-bg-nav="true"],
+[data-game-skip-bg-nav="true"] *,
+[data-game-float],
+[data-game-float] *,
+[data-game-journal-scroll] {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
