@@ -136,6 +136,7 @@ import { findRulesetCreature, type RulesetCatalogEntriesById } from "@marinara-e
 import { loadRulesetCatalogEntries } from "../services/game/ruleset-catalog.service.js";
 import { gameDataEditRequestSchema, type GameDataEditIssue } from "@marinara-engine/shared";
 import { applyGameInventoryOps, normalizeGameInventoryStacks, stripGmTags } from "@marinara-engine/shared";
+import { awardMarinaraXp, type MarinaraProgression } from "@marinara-engine/shared";
 import {
   createMarinaraJoinerProgression,
   marinaraTemperamentForSister,
@@ -9977,6 +9978,8 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
   // ── POST /game/voyage-keeper ── (fork voyage-ui)
   // After a Game Master turn, one short request reports what plainly happened (items, quest, arrival,
   // time) and the Engine applies what fits. The client sends the map's place names, which only it reads.
+  const KEEPER_OBJECTIVE_XP = 10;
+  const KEEPER_QUEST_XP = 50;
   app.post("/voyage-keeper", async (req, reply) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const chatId = typeof body.chatId === "string" ? body.chatId : "";
@@ -10061,6 +10064,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
         defaultGenerationParameters?.customThinkingTags,
       ).content;
       report = readKeeperReport(parseJSON(content), ctx);
+      logger.info("[game/voyage-keeper] %s: %s", chatId, content.replace(/\s+/g, " ").slice(0, 600));
     } catch (error) {
       logger.warn(error, "[game/voyage-keeper] The keeper could not read turn %s", messageId);
       await chats.patchMetadata(chatId, { voyageKeeperLastMessageId: messageId }, { touchUpdatedAt: false });
@@ -10096,6 +10100,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
 
     // Quest and clock, in one metadata write.
     let questOut: { name: string; objective: string | null; status: string } | null = null;
+    let xpOut: { name: string; xp: number; level: number } | null = null;
     const time = report.minutesPassed > 0 ? advanceGameTime(meta.gameTime as never, report.minutesPassed) : null;
     await chats.patchMetadata(
       chatId,
@@ -10138,6 +10143,25 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
             description: target?.description || (open[0] ?? `${name}.`),
             objectives,
           });
+          // Story progress earns experience too, as in Voyage: a finished objective and, more, a finished quest.
+          const storyXp =
+            (report.objectiveDone && target ? KEEPER_OBJECTIVE_XP : 0) + (completed ? KEEPER_QUEST_XP : 0);
+          const cards = Array.isArray(current.gameCharacterCards)
+            ? (current.gameCharacterCards as Array<Record<string, unknown>>)
+            : [];
+          const growing = cards.filter((card) => card && typeof card === "object" && card.marinara);
+          const playerKey = normalizeCharacterLookupName(playerName);
+          const player =
+            growing.find((card) => normalizeCharacterLookupName(String(card.name ?? "")) === playerKey) ??
+            (growing.length === 1 ? growing[0] : undefined);
+          if (storyXp > 0 && player) {
+            const before = player.marinara as MarinaraProgression;
+            const awarded = awardMarinaraXp(before, storyXp);
+            patch.gameCharacterCards = cards.map((card) =>
+              card === player ? { ...card, marinara: { ...before, ...awarded.progression } } : card,
+            );
+            xpOut = { name: String(player.name ?? playerName), xp: storyXp, level: awarded.progression.level };
+          }
         }
         return patch;
       },
@@ -10145,6 +10169,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
     );
 
     return {
+      xp: xpOut,
       gained: applied.gained,
       lost: applied.lost,
       quest: questOut,

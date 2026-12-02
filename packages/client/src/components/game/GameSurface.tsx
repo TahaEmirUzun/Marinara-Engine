@@ -8347,6 +8347,7 @@ function GameSurfaceComponent({
         fightStarted?: boolean;
         time?: { day: number; hour: number; minute: number } | null;
         inventory?: GameInventoryStack[];
+        xp?: { name: string; xp: number; level: number } | null;
       }>("/game/voyage-keeper", {
         chatId,
         messageId: message.id,
@@ -8386,6 +8387,8 @@ function GameSurfaceComponent({
             description: result.quest.objective ? `Objective: ${result.quest.objective}` : undefined,
           });
         }
+        if (result.xp)
+          toast.success(`+${result.xp.xp} XP`, { description: `${result.xp.name} · Level ${result.xp.level}` });
         if (result.time) {
           const snapshot = useGameStateStore.getState().current;
           if (snapshot?.chatId === chatId)
@@ -10567,7 +10570,9 @@ function GameSurfaceComponent({
     if (!preparedCombatState || preparedCombatState.messageId !== queuedCombatGeneration.messageId) return;
     if (pendingEncounter || combatUiActive) return;
     if (isStreaming || scenePreparing || assetGenerationBlocksScene || directionsPlaying) return;
-    if (latestNarrationText && !narrationDone) return;
+    // Fork voyage-ui: a fight the player asked for opens at once; it does not wait behind narration
+    // the player has not read to the end (it looked as if "Combat starting" had failed).
+    if (latestNarrationText && !narrationDone && !queuedCombatGeneration.asked) return;
 
     // The anchor this fight is about to hang off, set a few lines below: it is what decides whether
     // the fight is the ruleset's own, so the seeding has to be told it before the state catches up.

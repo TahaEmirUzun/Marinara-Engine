@@ -108,6 +108,9 @@ function aiPlays(s: CombatDirectorState, unitId: string, source: Source | undefi
   if (marinaraCanChannel(fighter)) fighter.channelManual = false;
   if (fighter.ammoOwned) fighter.ammoAuto = true;
 }
+/** Fork voyage-ui: names that read as beasts, which yield by cowering rather than by laying down arms. */
+const BEAST_NAME =
+  /\b(wolf|wolves|hound|beast|tiger|leopard|bear|boar|ape|monkey|snake|serpent|python|viper|spider|scorpion|fox|eagle|hawk|crane|toad|lizard|dragon|wyrm|rat|bat|centipede|lion|panther|ox|bull|stag|deer|crocodile|shark)\b/i;
 /** A Classic foe throws down its arms only below this share of its HP. */
 export const MARINARA_YIELD_BELOW_HP = 0.5;
 
@@ -1233,10 +1236,18 @@ function moraleTurn(s: CombatDirectorState, u: Unit): boolean {
         const fighter = s.marinara.fighters.find((one) => one.id === u.id);
         if (fighter) fighter.yielded = true;
         if (s.tactical) (u as TacticalUnit).hasActed = true;
-        log(s, `${u.name} throws down its arms and begs for mercy.`, "status", u.id, undefined, {
-          key: "game.combat.event.yields",
-          params: { actor: u.name },
-        });
+        // Fork voyage-ui: a beast has no arms to throw down; it cowers instead.
+        const beast = BEAST_NAME.test(u.name) || !!(fighter as { tameable?: unknown } | undefined)?.tameable;
+        log(
+          s,
+          beast
+            ? `${u.name} cowers, beaten, and stops fighting.`
+            : `${u.name} throws down its arms and begs for mercy.`,
+          "status",
+          u.id,
+          undefined,
+          { key: beast ? "game.combat.event.yieldsBeast" : "game.combat.event.yields", params: { actor: u.name } },
+        );
         return true;
       }
       leaveFight(s, u, "surrendered");

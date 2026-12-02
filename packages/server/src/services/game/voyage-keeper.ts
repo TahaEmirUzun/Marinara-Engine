@@ -46,10 +46,10 @@ export function buildKeeperMessages(ctx: KeeperContext): Array<{ role: "system" 
   const system = [
     "You are the state keeper of a text RPG. You never write story. You read one turn and report, as JSON, only what plainly happened in it.",
     "Rules:",
-    "- items_gained: things the player character clearly received, found, bought, looted or was given in this turn. Short names. Never items only mentioned, offered or imagined.",
+    "- items_gained: things the player character clearly received, found, bought, looted, picked up or was given in this turn. This includes something the PLAYER ACTION takes or picks up, unless the reply says it failed. Short names (Jade Token, not the jade token my opponent dropped). Never items only mentioned, offered or imagined.",
     "- items_lost: things from the player's bag that were clearly used up, eaten, drunk, given away, sold, broken or lost in this turn. Use the bag's exact names.",
     "- Money counts as an item named exactly like the money item in the bag (for example Coins).",
-    '- quest: when an NPC gives the player a task or the player accepts one, status "new" with a short name and the next concrete objective. When the player clearly advances a listed quest, status "progress" with the next objective. When a listed quest is finished, status "completed". Otherwise null.',
+    '- quest: when an NPC gives the player a task or the player accepts one, status "new" with a short name (2-5 words) and the next concrete objective (an imperative under 12 words, such as "Find the hidden blade in Mistveil Forest"). When the player clearly advances a listed quest, status "progress" with the next objective. When a listed quest is finished, status "completed". Otherwise null.',
     "- objective_done: true only if the current objective of a listed quest was clearly finished in this turn.",
     "- arrived_at: the exact name of a place from the PLACES list that the player character clearly arrived at in this turn, otherwise null. Never a place only mentioned or planned.",
     "- fight_started: true only if a real fight broke out in this turn (someone attacked, or the player attacked) and it is not over by the end of the reply. A threat, a challenge or a spar only talked about is false.",

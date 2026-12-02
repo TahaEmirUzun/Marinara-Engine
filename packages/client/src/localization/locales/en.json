@@ -3352,6 +3352,7 @@
   "game.combat.event.surrendered": "{{actor}} throws down its arms and gives up.",
   "game.combat.event.wait": "{{actor}} waits.",
   "game.combat.event.yields": "{{actor}} throws down its arms and begs for mercy.",
+  "game.combat.event.yieldsBeast": "{{actor}} cowers, beaten, and stops fighting.",
   "game.combat.marinara.affinity.absorb": "absorbs {{type}}",
   "game.combat.marinara.affinity.immune": "immune to {{type}}",
   "game.combat.marinara.affinity.resist": "resists {{type}}",
