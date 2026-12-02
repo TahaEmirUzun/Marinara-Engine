@@ -449,6 +449,10 @@ export function combatSkillsFromSheet(
       if (!found) continue;
       const skill = combatSkillFromEntry(battle, found.entry, ref, found.perCell);
       if (!skill) continue;
+      // Fork voyage-ui: a row that rates its technique's power rests it after use, a turn per three
+      // points above two, so a strong technique cannot be cast every turn just because the pool allows.
+      const rowPower = Number(own(cells, "power"));
+      if (skill.cooldown === undefined && Number.isFinite(rowPower) && rowPower > 2) skill.cooldown = Math.ceil(rowPower / 3);
       seen.add(ref);
       skills.push(skill);
     }

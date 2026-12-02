@@ -214,7 +214,11 @@ export function GameInput({
   useEffect(() => {
     if (!insertRequest || insertRequest.token === lastInsertTokenRef.current || draftDisabled) return;
     lastInsertTokenRef.current = insertRequest.token;
+    // A shortcut clicked a while ago (before a reply, before this input was mounted again) is not
+    // typed in later on its own.
+    if (Date.now() - insertRequest.token > 4000) return;
     setText((current) => {
+      if (current.includes(insertRequest.text)) return current;
       const joined = current.trim() ? `${current.replace(/\s+$/, "")} ${insertRequest.text}` : insertRequest.text;
       if (storageKey) {
         try {

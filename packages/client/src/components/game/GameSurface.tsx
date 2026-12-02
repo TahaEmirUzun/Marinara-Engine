@@ -48,6 +48,8 @@ import {
   GAME_LOOT_GIVEN_LINE,
   GAME_REWARD_PROMPT_LINE,
   marinaraGameWorldKit,
+  ENEMY_DAMAGE_MULTIPLIERS,
+  type WidgetUpdate,
 } from "@marinara-engine/shared";
 // ──────────────────────────────────────────────
 // Game: Main Surface (rendered by ChatArea when mode === "game")
@@ -312,7 +314,7 @@ import { GameInput } from "./GameInput";
 import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
-import { VoyageRulesetPanel, voyageGuessCheck, type VoyageCheckPick } from "./VoyageRulesetPanel";
+import { VoyageRulesetPanel, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageGuessCheck, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
 import { GameProgressClocks } from "./GameProgressClocks";
@@ -3273,6 +3275,11 @@ function GameSurfaceComponent({
   // What a fight lists: one line per item, each under a name no other line has, with each item's
   // effect found under that line's name.
   const gameRuleset = useGameRuleset(chatMeta);
+  // Fork voyage-ui: a ruleset game fights in the story by default (checks, damage and cooldowns on
+  // each turn); "battle" keeps the Engine's battle screen. Read through a ref by the turn handlers.
+  const voyageFightMode: "story" | "battle" = chatMeta.voyageFightMode === "battle" ? "battle" : "story";
+  const voyageStoryFightsRef = useRef(false);
+  voyageStoryFightsRef.current = gameRuleset.status === "ok" && voyageFightMode === "story";
   // In a game with ruleset items, one of the ruleset's items is offered only when the fight's effects
   // (worked out by the server from its `use`, #6905) say what it does, one that holds charges counted in
   // uses while any is left (#6909), and the rest only while the ruleset leaves Game Mode's own items on,
@@ -4905,7 +4912,9 @@ function GameSurfaceComponent({
         if (tags.qte && !hasQteResponseAfterMessage(latestAssistantMsg.id)) {
           setQueuedQte({ qte: tags.qte, messageId: latestAssistantMsg.id });
         }
-        if (tags.combatEncounter && !hasCombatResultAfterMessage(latestAssistantMsg.id)) {
+        if (voyageStoryFightsRef.current) {
+          // Story fights: the narration carries the fight, no battle screen.
+        } else if (tags.combatEncounter && !hasCombatResultAfterMessage(latestAssistantMsg.id)) {
           setQueuedEncounter({ encounter: tags.combatEncounter, messageId: latestAssistantMsg.id });
         } else if (tags.stateChange === "combat" && !hasCombatResultAfterMessage(latestAssistantMsg.id)) {
           setQueuedCombatGeneration({ messageId: latestAssistantMsg.id, notify: true });
@@ -5463,7 +5472,7 @@ function GameSurfaceComponent({
     // Combat starts are declared by the GM with [state: combat]. Legacy
     // [combat: ...] payloads still seed directly for old saves/presets; new
     // turns call the combat JSON generator after the narrated turn is read.
-    if (!suppressInteractiveCommands) {
+    if (!suppressInteractiveCommands && !voyageStoryFightsRef.current) {
       if (tags.combatEncounter) {
         setQueuedEncounter({ encounter: tags.combatEncounter, messageId: msg.id });
       } else if (tags.stateChange === "combat") {
@@ -11821,6 +11830,37 @@ function GameSurfaceComponent({
     const sheet = rulesetSheetFor(player?.id ?? partyMembers[0]?.id);
     return sheet?.status === "ok" ? sheet : null;
   }, [partyMembers, rulesetSheetFor]);
+  // Fork voyage-ui: the HUD's cultivation widgets (a Realm/Stage block, a "Qi to next stage" bar)
+  // follow the player's sheet, so they move when qi is gathered and a stage opens.
+  useEffect(() => {
+    if (!voyagePlayerRuleset?.envelope || replaySessionNumber !== null || hudWidgets.length === 0) return;
+    const { definition, envelope, live, items } = voyagePlayerRuleset;
+    const build = envelope.build;
+    const fields = (build as { fields?: Record<string, unknown> }).fields ?? {};
+    const realmField = definition.sheet.fields?.find((f) => f.id === "realm") as
+      | { valueLabels?: Record<string, string>; default?: unknown }
+      | undefined;
+    const realmId = String(fields.realm ?? realmField?.default ?? "");
+    const realmLabel = realmField?.valueLabels?.[realmId] ?? realmId;
+    const stage = Number(fields.stage ?? 1) || 1;
+    const track = readRulesetLive(definition, build, live, items).tracks.find((t) => t.id === "breakthrough");
+    const updates: WidgetUpdate[] = [];
+    for (const widget of hudWidgets) {
+      const label = widget.label.toLowerCase();
+      if (track && /qi to next|next stage|breakthrough|cultivation progress/.test(label) && widget.config.value !== track.value)
+        updates.push({ widgetId: widget.id, changes: { value: track.value, max: track.max } });
+      for (const stat of widget.config.stats ?? []) {
+        if (/^realm$/i.test(stat.name) && stat.value !== realmLabel)
+          updates.push({ widgetId: widget.id, changes: { statName: stat.name, value: realmLabel } });
+        if (/^stage$/i.test(stat.name) && Number(stat.value) !== stage)
+          updates.push({ widgetId: widget.id, changes: { statName: stat.name, value: stage } });
+      }
+    }
+    if (updates.length === 0) return;
+    let next = hudWidgets;
+    for (const update of updates) next = applyWidgetUpdate(update);
+    syncHudWidgetsToChatCache(next);
+  }, [voyagePlayerRuleset, hudWidgets, replaySessionNumber, applyWidgetUpdate, syncHudWidgetsToChatCache]);
   const voyageShortcuts = useMemo(() => {
     // Fork voyage-ui: a ruleset game offers its own sheet: skills with their check bonus, learned
     // techniques with theirs, and the bag. Picking one also picks the check the action rolls.
@@ -12425,7 +12465,17 @@ function GameSurfaceComponent({
   // ruleset's dice before the turn goes out, the band is shown on the dice card, and the Game Master
   // is told to narrate that band. Practice is added to the skill the way Voyage gives skill XP.
   const [voyageCheckMode, setVoyageCheckMode] = useState<"auto" | "off">("auto");
-  const [voyageCheckDifficulty, setVoyageCheckDifficulty] = useState<string>("Normal");
+  // Story fights: technique cooldowns in turns, kept in the chat so a reload keeps them.
+  const [voyageCooldowns, setVoyageCooldowns] = useState<Record<string, number>>(
+    () => (chatMeta.voyageCooldowns as Record<string, number> | undefined) ?? {},
+  );
+  const voyageCooldownsChat = useRef(activeChatId);
+  useEffect(() => {
+    if (voyageCooldownsChat.current === activeChatId) return;
+    voyageCooldownsChat.current = activeChatId;
+    setVoyageCooldowns((chatMeta.voyageCooldowns as Record<string, number> | undefined) ?? {});
+  }, [activeChatId, chatMeta.voyageCooldowns]);
+  const [voyageCheckDifficulty, setVoyageCheckDifficulty] = useState<string>("auto");
   const handleSendWithVoyageCheck = useCallback(
     async (
       message: string,
@@ -12435,27 +12485,78 @@ function GameSurfaceComponent({
       const definition = gameRuleset.status === "ok" ? gameRuleset.definition : null;
       const picked = voyageCheck;
       setVoyageCheck(null);
+      // A training session rolls nothing; it is paid once the turn has gone out and been answered.
+      if (picked?.train && definition && activeChatId) {
+        const sent = await handleSendGameTurn(message, attachments, options);
+        const player = partyMembers.find((member) => member.id.startsWith("persona:"));
+        const sheet = rulesetSheetFor(player?.id ?? partyMembers[0]?.id);
+        if (sheet?.status === "ok") {
+          const outcome = await voyageApplyTraining(sheet, picked.skill, picked.skillLabel);
+          if (outcome.ok) toast.success(outcome.message);
+          else toast.error(outcome.message);
+        }
+        return sent;
+      }
       if (!definition || !activeChatId || (!picked && voyageCheckMode === "off") || /\[(skill_check|dice)\b/i.test(message)) {
         return handleSendGameTurn(message, attachments, options);
       }
       const skills = definition.sheet.skills ?? [];
-      const check = picked ?? voyageGuessCheck(message, skills);
-      if (!check) return handleSendGameTurn(message, attachments, options);
+      const guessed = picked ?? voyageGuessCheck(message, skills);
+      if (!guessed) return handleSendGameTurn(message, attachments, options);
+      // Every sent turn brings each resting technique a turn closer; one still resting is tried as
+      // the bare skill, with no bonus and no cost.
+      const cooldowns: Record<string, number> = {};
+      for (const [name, turns] of Object.entries(voyageCooldowns)) if (turns > 1) cooldowns[name] = turns - 1;
+      const sourceKey = guessed.source?.toLowerCase();
+      const resting = sourceKey ? (voyageCooldowns[sourceKey] ?? 0) : 0;
+      const check: VoyageCheckPick =
+        resting > 0 ? { skill: guessed.skill, skillLabel: guessed.skillLabel } : guessed;
+      if (sourceKey && resting === 0) {
+        const turns = voyageTechniqueCooldown(check.bonus ?? 0);
+        if (turns > 0) cooldowns[sourceKey] = turns;
+      }
+      setVoyageCooldowns(cooldowns);
+      void api.patch(`/chats/${activeChatId}/metadata`, { voyageCooldowns: cooldowns }).catch(() => undefined);
       const ladder = definition.resolution.difficultyLadder ?? [];
+      // "auto": the rung is read off the player's words and the scene, as the skill is.
+      const chosenDifficulty =
+        voyageCheckDifficulty === "auto"
+          ? (voyageGuessDifficulty(ladder, message, latestAssistantMsg?.content) ?? "Normal")
+          : voyageCheckDifficulty;
       const baseIndex = Math.max(
         0,
-        ladder.findIndex((step) => step.label.toLowerCase() === voyageCheckDifficulty.toLowerCase()),
+        ladder.findIndex((step) => step.label.toLowerCase() === chosenDifficulty.toLowerCase()),
       );
       // A technique's power makes the same task easier: a step down for every three points.
       const stepIndex = Math.max(0, baseIndex - Math.floor((check.bonus ?? 0) / 3));
-      const difficulty = ladder[stepIndex]?.label ?? voyageCheckDifficulty;
+      const difficulty = ladder[stepIndex]?.label ?? chosenDifficulty;
       let outcomeLine = "";
+      let voyagePendingHarm: { share: number } | null = null;
       try {
         const { result } = await skillCheck.mutateAsync({ chatId: activeChatId, skill: check.skillLabel, difficulty });
         setPendingSkillChecks((pending) => [...pending, result]);
         const band = result.outcome ?? (result.success ? "Success" : "Failure");
         const bandText = definition.resolution.outcomes?.tiers.find((tier) => tier.label === band)?.text;
         outcomeLine = `\n\n[Check already rolled: ${check.source ? `${check.source} (${check.skillLabel})` : check.skillLabel} against ${difficulty}. Outcome: ${band}.${bandText ? ` ${bandText}` : ""} Narrate exactly this outcome; do not roll again.]`;
+        if (resting > 0)
+          outcomeLine += `\n[${guessed.source} is still recovering (${resting} turn${resting === 1 ? "" : "s"}); the move was made with plain ${check.skillLabel}, without the technique.]`;
+        // Story fights: a fumbled or costly move in a fight lets the foe land a blow. The harm grows
+        // with the band, the task's difficulty (how strong the foe is) and the game's difficulty.
+        const fighting =
+          voyageStoryFightsRef.current &&
+          /\b(attack|strike|slash|stab|cut|punch|kick|parry|dodge|block|fight|duel|beast|enemy|foe|charges?|lunges?|claws?|fangs?)\b/i.test(
+            `${message} ${(latestAssistantMsg?.content ?? "").slice(-800)}`,
+          );
+        const harmShare = /critical failure/i.test(band) ? 0.25 : /^failure$/i.test(band) ? 0.15 : /mixed/i.test(band) ? 0.08 : 0;
+        if (fighting && harmShare > 0) {
+          const normalIndex = Math.max(0, ladder.findIndex((step) => step.label.toLowerCase() === "normal"));
+          const rungMult = Math.max(0.6, 1 + 0.2 * (baseIndex - normalIndex));
+          const gameDifficulty = String(
+            (chatMeta.gameSetupConfig as Record<string, unknown> | undefined)?.difficulty ?? "normal",
+          ) as keyof typeof ENEMY_DAMAGE_MULTIPLIERS;
+          const gameMult = ENEMY_DAMAGE_MULTIPLIERS[gameDifficulty] ?? 1;
+          voyagePendingHarm = { share: harmShare * rungMult * gameMult };
+        }
         // Skill practice by band, the way Voyage pays skill XP on every use.
         const gain = /critical success/i.test(band) ? 12 : /great/i.test(band) ? 9 : result.success ? 6 : 3;
         const player = partyMembers.find((member) => member.id.startsWith("persona:"));
@@ -12470,15 +12571,51 @@ function GameSurfaceComponent({
               Record<string, unknown>
             >;
             const row = rows.find((one) => String(one.name ?? "").toLowerCase() === check.source!.toLowerCase());
-            if (row && Number(row.qi) > 0) ops.push({ op: "spend", pool: "qi", amount: Number(row.qi) });
-            if (row && Number(row.stamina) > 0) ops.push({ op: "spend", pool: "stamina", amount: Number(row.stamina) });
+            if (row && resting === 0 && Number(row.qi) > 0) ops.push({ op: "spend", pool: "qi", amount: Number(row.qi) });
+            if (row && resting === 0 && Number(row.stamina) > 0) ops.push({ op: "spend", pool: "stamina", amount: Number(row.stamina) });
+          }
+          if (voyagePendingHarm) {
+            const health = readRulesetLive(definition, build, sheet.live, sheet.items).pools.find((p) => p.key === "health");
+            if (health) {
+              const amount = Math.max(1, Math.round(health.max * voyagePendingHarm.share));
+              ops.push({ op: "damage", pool: "health", amount });
+              outcomeLine += `\n[The foe answers the opening: you take ${amount} damage (Health ${Math.max(0, health.value - amount)}/${health.max}). Describe the wound; do not change the number.]`;
+            }
           }
           let live = sheet.live;
           for (const op of ops) {
             const applied = applyRulesetSheetOp(definition, build, live, op, undefined, sheet.items);
             if (applied.ok) live = applied.live;
           }
+          // Cultivation: meditation gathers qi by band, a won exchange in a fight a little, any good
+          // check a trickle; the pace slows with realm and stage. A realm breakthrough resolves here.
+          const cultivating = /\b(meditat|cultivat|circulat|absorb|refin|breathing art|closed-door)/i.test(message);
+          const won = result.success && !/mixed/i.test(band);
+          const base = cultivating
+            ? /critical success/i.test(band) ? 22 : /great/i.test(band) ? 18 : won ? 14 : /mixed/i.test(band) ? 8 : 3
+            : fighting && won
+              ? /critical success/i.test(band) ? 7 : /great/i.test(band) ? 5 : 3
+              : won && /great|critical success/i.test(band)
+                ? 2
+                : 0;
+          const step =
+            check.source === "Breakthrough"
+              ? voyageBreakthroughStep(definition, build, live, sheet.items, won)
+              : voyageCultivationStep(definition, build, live, sheet.items, base);
+          for (const op of step.ops) {
+            const applied = applyRulesetSheetOp(definition, build, live, op, undefined, sheet.items);
+            if (applied.ok) live = applied.live;
+          }
           if (live && live !== sheet.live) sheet.onLiveChange(live);
+          if (step.fields) {
+            const fields = (build as { fields?: Record<string, string | number | boolean> }).fields ?? {};
+            const changed = step.fields as Record<string, string | number | boolean>;
+            await sheet.onEnvelopeSave({ ...sheet.envelope, build: { ...build, fields: { ...fields, ...changed } } });
+          }
+          if (step.message) {
+            if (step.fields || check.source === "Breakthrough") toast.success(step.message);
+            outcomeLine += `\n[Cultivation: ${step.message} Mention it briefly; do not change the numbers.]`;
+          }
         }
       } catch (error) {
         console.warn("[voyage-check] Could not roll the action's check", error);
@@ -12495,6 +12632,9 @@ function GameSurfaceComponent({
       voyageCheck,
       voyageCheckDifficulty,
       voyageCheckMode,
+      latestAssistantMsg,
+      voyageCooldowns,
+      chatMeta.gameSetupConfig,
     ],
   );
 
@@ -14707,6 +14847,7 @@ function GameSurfaceComponent({
                                 onUseItem={handleUseInventoryStack}
                                 onSetQuantity={handleSetInventoryStackQuantity}
                                 onAction={handleVoyageAction}
+                                cooldowns={voyageCooldowns}
                                 onEditSheet={() => {
                                   const id = voyageCharacterId;
                                   setVoyageCharacterId(null);
@@ -15453,11 +15594,24 @@ function GameSurfaceComponent({
                                     onChange={(event) => setVoyageCheckDifficulty(event.target.value)}
                                     className="rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-white/85 outline-none"
                                   >
+                                    <option value="auto">Auto (from the scene)</option>
                                     {(gameRuleset.definition.resolution.difficultyLadder ?? []).map((step) => (
                                       <option key={step.label} value={step.label}>
                                         {step.label}
                                       </option>
                                     ))}
+                                  </select>
+                                  <select
+                                    value={voyageFightMode}
+                                    title="How fights are played"
+                                    onChange={(event) =>
+                                      activeChatId &&
+                                      updateChatMetadata.mutate({ id: activeChatId, voyageFightMode: event.target.value })
+                                    }
+                                    className="rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-white/85 outline-none"
+                                  >
+                                    <option value="story">Fights: in the story</option>
+                                    <option value="battle">Fights: battle screen</option>
                                   </select>
                                 </div>
                               )}

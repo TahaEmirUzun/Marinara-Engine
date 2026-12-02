@@ -24,6 +24,8 @@ import {
   type RulesetItemBook,
   type RulesetSheetEnvelope,
   type RulesetSheetOp,
+  type RulesetLiveState,
+  type RulesetSheetItem,
 } from "@marinara-engine/shared";
 import { cn, getAvatarCropStyle } from "../../lib/utils";
 import type { CharacterSheetCard, GameCharacterSheetRuleset } from "./GameCharacterSheet";
@@ -75,6 +77,8 @@ export interface VoyageCheckPick {
   source?: string;
   /** What the technique adds on top of the sheet's own number. */
   bonus?: number;
+  /** A training session: no roll; practice is paid once the message is sent and answered. */
+  train?: boolean;
 }
 
 export interface VoyageRulesetPanelProps {
@@ -88,6 +92,14 @@ export interface VoyageRulesetPanelProps {
   /** Puts words in the action box, and the check they make. */
   onAction?: (text: string, check?: VoyageCheckPick) => void;
   onEditSheet?: () => void;
+  /** Turns each technique still needs before it can be used again, by lower-case name. */
+  cooldowns?: Record<string, number>;
+}
+
+/** Turns a technique rests after use: weak ones (power 2 or less) none, then one turn per three
+ *  points of power, so a strong technique cannot be repeated every turn just because Qi allows. */
+export function voyageTechniqueCooldown(power: number): number {
+  return power <= 2 ? 0 : Math.ceil(power / 3);
 }
 
 // ── Small pieces ──
@@ -800,15 +812,170 @@ function InventoryTab({ ctx }: { ctx: PanelContext }) {
 
 /** The skills a path, a root or a learned technique leans on, which train faster. */
 function alignedSkills(ctx: PanelContext): Set<string> {
-  const definition = ctx.ruleset.definition;
+  return alignedSkillsOf(ctx.ruleset.definition, ctx.ruleset.envelope);
+}
+
+function alignedSkillsOf(definition: RulesetDefinition, envelope: RulesetSheetEnvelope | undefined): Set<string> {
   const out = new Set<string>();
-  for (const row of rowsOf(ctx.ruleset.envelope, "traits")) {
+  for (const row of rowsOf(envelope, "traits")) {
     const entry = catalogEntry(definition, row._catalog);
     const skills = (entry as { grants?: { trained?: { skills?: string[] } } } | undefined)?.grants?.trained?.skills ?? [];
     if (typeof row._catalog === "string" && row._catalog.startsWith("paths/")) skills.forEach((s) => out.add(s));
   }
-  for (const row of rowsOf(ctx.ruleset.envelope, "techniques")) if (typeof row.skill === "string") out.add(row.skill);
+  for (const row of rowsOf(envelope, "techniques")) if (typeof row.skill === "string") out.add(row.skill);
   return out;
+}
+
+/** Picks a rung of the ladder from what the player wrote and what the scene last said, the way the
+ *  skill is picked from the player's words: a careful, ordinary task is easier, a desperate one against
+ *  a far stronger foe harder. Returns a ladder label, or undefined for the ladder's middle rung. */
+export function voyageGuessDifficulty(
+  ladder: ReadonlyArray<{ label: string }>,
+  text: string,
+  scene: string | undefined,
+): string | undefined {
+  if (ladder.length === 0) return undefined;
+  const find = (label: string) => ladder.findIndex((step) => step.label.toLowerCase() === label);
+  let index = find("normal");
+  if (index < 0) index = Math.floor(ladder.length / 2);
+  const own = text.toLowerCase();
+  const around = (scene ?? "").toLowerCase().slice(-1500);
+  let shift = 0;
+  if (/\b(carefully|slowly|take my time|patiently|simple|easy|routine)\b/.test(own)) shift -= 1;
+  if (/\b(desperate(ly)?|impossible|all my strength|with everything|reckless(ly)?|leap across|at once)\b/.test(own)) shift += 1;
+  if (/\b(elder|grand ?elder|sect master|patriarch|beast king|nascent soul|soul transformation|void refinement|immortal)\b/.test(around))
+    shift += 2;
+  else if (/\b(core formation|foundation establishment|inner disciple|killing intent|ambush|surrounded|overwhelming)\b/.test(around))
+    shift += 1;
+  else if (/\b(mortal|servant|outer disciple|child|ordinary|harmless|weak)\b/.test(around)) shift -= 1;
+  const next = Math.max(0, Math.min(ladder.length - 1, index + Math.max(-2, Math.min(3, shift))));
+  return ladder[next]?.label;
+}
+
+/** How fast qi gathers at a realm and stage: every realm is far slower than the one before, and
+ *  each stage a little slower than the last (the pacing of Tale of Immortal and its kin). */
+export function voyageCultivationPace(realmIndex: number, stage: number): number {
+  return 1 / (1 + 0.6 * Math.max(0, realmIndex) + 0.08 * Math.max(0, stage - 1));
+}
+
+export interface VoyageCultivationStep {
+  ops: RulesetSheetOp[];
+  /** Field changes to save on the sheet's build (stage, realm), after the ops. */
+  fields?: Record<string, unknown>;
+  message?: string;
+}
+
+function cultivationState(definition: RulesetDefinition, build: RulesetSheetEnvelope["build"], live: RulesetLiveState | undefined, items: ReadonlyArray<RulesetSheetItem> | undefined) {
+  const fields = (build as { fields?: Record<string, unknown> }).fields ?? {};
+  const realmField = definition.sheet.fields?.find((f) => f.id === "realm") as
+    | { values?: string[]; valueLabels?: Record<string, string>; default?: unknown }
+    | undefined;
+  const realms = realmField?.values ?? [];
+  const realm = String(fields.realm ?? realmField?.default ?? realms[0] ?? "");
+  const realmIndex = Math.max(0, realms.indexOf(realm));
+  const stage = Math.max(1, Number(fields.stage ?? 1) || 1);
+  const track = readRulesetLive(definition, build, live, items).tracks.find((t) => t.id === "breakthrough");
+  return { realms, realmLabels: realmField?.valueLabels ?? {}, realm, realmIndex, stage, track };
+}
+
+/** Qi gathered toward the next stage. A full bar below stage 9 opens the next stage at once (the
+ *  overflow carries over); at stage 9 it waits for a realm breakthrough. */
+export function voyageCultivationStep(
+  definition: RulesetDefinition,
+  build: RulesetSheetEnvelope["build"],
+  live: RulesetLiveState | undefined,
+  items: ReadonlyArray<RulesetSheetItem> | undefined,
+  base: number,
+): VoyageCultivationStep {
+  const st = cultivationState(definition, build, live, items);
+  if (!st.track) return { ops: [] };
+  const gain = base > 0 ? Math.max(1, Math.round(base * voyageCultivationPace(st.realmIndex, st.stage))) : 0;
+  const total = st.track.value + gain;
+  if (total >= st.track.max && st.stage < 9) {
+    const carry = Math.min(st.track.max - 1, total - st.track.max);
+    return {
+      ops: [{ op: "track", track: "breakthrough", by: carry - st.track.value }],
+      fields: { stage: st.stage + 1 },
+      message: `Stage ${st.stage + 1} of ${st.realmLabels[st.realm] ?? st.realm}! Health and Qi grow.`,
+    };
+  }
+  if (gain === 0) return { ops: [] };
+  const by = Math.min(gain, st.track.max - st.track.value);
+  return {
+    ops: by > 0 ? [{ op: "track", track: "breakthrough", by }] : [],
+    message:
+      total >= st.track.max ? "Qi full at stage 9: attempt a realm breakthrough." : `Cultivation +${by} (pace ${Math.round(voyageCultivationPace(st.realmIndex, st.stage) * 100)}%)`,
+  };
+}
+
+/** A realm breakthrough's result: success opens the next realm at stage 1; failure is a qi deviation
+ *  that costs a third of the progress and hurts. */
+export function voyageBreakthroughStep(
+  definition: RulesetDefinition,
+  build: RulesetSheetEnvelope["build"],
+  live: RulesetLiveState | undefined,
+  items: ReadonlyArray<RulesetSheetItem> | undefined,
+  success: boolean,
+): VoyageCultivationStep {
+  const st = cultivationState(definition, build, live, items);
+  if (!st.track) return { ops: [] };
+  if (success && st.realmIndex < st.realms.length - 1) {
+    const next = st.realms[st.realmIndex + 1]!;
+    return {
+      ops: [{ op: "track", track: "breakthrough", by: -st.track.value }],
+      fields: { realm: next, stage: 1 },
+      message: `Breakthrough! You enter ${st.realmLabels[next] ?? next}.`,
+    };
+  }
+  const health = readRulesetLive(definition, build, live, items).pools.find((p) => p.key === "health");
+  const ops: RulesetSheetOp[] = [{ op: "track", track: "breakthrough", by: -Math.round(st.track.value / 3) }];
+  if (health) ops.push({ op: "damage", pool: "health", amount: Math.max(1, Math.round(health.max * 0.1)) });
+  return { ops, message: "Qi deviation: the breakthrough fails and your meridians are hurt." };
+}
+
+export const VOYAGE_TRAIN_COST = 8;
+
+/** Pays one training session (Stamina, practice, a rank at a full bar), once the message that says
+ *  so has been sent and answered. Every op builds on the one before it. Returns what to tell the player. */
+export async function voyageApplyTraining(
+  sheet: Extract<GameCharacterSheetRuleset, { status: "ok" }>,
+  skillId: string,
+  label: string,
+): Promise<{ ok: boolean; message: string }> {
+  const { definition, envelope, items } = sheet;
+  const build = envelope?.build;
+  if (!build || sheet.readOnly) return { ok: false, message: "This sheet cannot change." };
+  const tiers = definition.resolution.proficiencyTiers;
+  const resolved = readRulesetLive(definition, build, sheet.live, items);
+  const evaluated = evaluateRulesetSheet(definition, build, items ? { ...resolved, items } : resolved);
+  const stamina = resolved.pools.find((p) => p.key === "stamina");
+  if (stamina && stamina.value < VOYAGE_TRAIN_COST)
+    return { ok: false, message: `Not enough Stamina to train (${VOYAGE_TRAIN_COST} needed).` };
+  const affinity = resolved.tracks.find((t) => t.id === "path_affinity")?.value ?? 0;
+  const tier = evaluated.skillTiers[skillId] ?? tiers[0]!.id;
+  const tierIndex = tiers.findIndex((t) => t.id === tier);
+  const aligned = alignedSkillsOf(definition, envelope).has(skillId);
+  const gain = Math.max(3, 8 + (aligned ? 6 : 0) + Math.max(0, affinity) - tierIndex * 2);
+  const before = resolved.progress?.[skillId] ?? 0;
+  const next = before + gain;
+  const rankUp = next >= 99 && tierIndex < tiers.length - 1;
+  const ops: RulesetSheetOp[] = [];
+  if (stamina) ops.push({ op: "spend", pool: "stamina", amount: VOYAGE_TRAIN_COST });
+  ops.push({ op: "practice", skill: skillId, to: rankUp ? 0 : Math.min(99, next) });
+  if (rankUp) ops.push({ op: "track", track: "breakthrough", by: 5 });
+  let live = sheet.live;
+  for (const op of ops) {
+    const applied = applyRulesetSheetOp(definition, build, live, op, undefined, items);
+    if (applied.ok) live = applied.live;
+  }
+  if (live && live !== sheet.live) sheet.onLiveChange(live);
+  if (rankUp) {
+    const nextTier = tiers[tierIndex + 1]!;
+    const skills = (build as { skills?: Record<string, string> }).skills;
+    await sheet.onEnvelopeSave({ ...envelope!, build: { ...build, skills: { ...skills, [skillId]: nextTier.id } } });
+    return { ok: true, message: `${label} rose to ${nextTier.label}! +5 Breakthrough progress.` };
+  }
+  return { ok: true, message: `${label} practice +${gain}%` };
 }
 
 function skillDescription(definition: RulesetDefinition, skillId: string): string | undefined {
@@ -821,34 +988,16 @@ function SkillsTab({ ctx }: { ctx: PanelContext }) {
   const tiers = definition.resolution.proficiencyTiers;
   const [query, setQuery] = useState("");
   const aligned = useMemo(() => alignedSkills(ctx), [ctx]);
-  const affinity = resolved.tracks.find((t) => t.id === "path_affinity")?.value ?? 0;
   const stamina = resolved.pools.find((p) => p.key === "stamina");
 
-  const train = async (skillId: string, label: string) => {
-    const cost = 8;
-    if (stamina && stamina.value < cost) {
-      toast.error(`Not enough Stamina to train (${cost} needed).`);
+  // Training is paid once the message is sent and the Game Master answers it (GameSurface), so a
+  // click alone gives nothing and cannot be repeated for free.
+  const train = (skillId: string, label: string) => {
+    if (stamina && stamina.value < VOYAGE_TRAIN_COST) {
+      toast.error(`Not enough Stamina to train (${VOYAGE_TRAIN_COST} needed).`);
       return;
     }
-    const tier = evaluated.skillTiers[skillId] ?? tiers[0]!.id;
-    const tierIndex = tiers.findIndex((t) => t.id === tier);
-    const gain = Math.max(3, 8 + (aligned.has(skillId) ? 6 : 0) + Math.max(0, affinity) - tierIndex * 2);
-    const before = resolved.progress?.[skillId] ?? 0;
-    if (stamina) ctx.apply({ op: "spend", pool: "stamina", amount: cost });
-    const next = before + gain;
-    if (next >= 99 && tierIndex < tiers.length - 1) {
-      const nextTier = tiers[tierIndex + 1]!;
-      const envelope = ruleset.envelope!;
-      const build = envelope.build as { skills?: Record<string, string> };
-      await ruleset.onEnvelopeSave({ ...envelope, build: { ...envelope.build, skills: { ...build.skills, [skillId]: nextTier.id } } });
-      ctx.apply({ op: "practice", skill: skillId, to: 0 });
-      ctx.apply({ op: "track", track: "breakthrough", by: 5 });
-      toast.success(`${label} rose to ${nextTier.label}! +5 Breakthrough progress.`);
-    } else {
-      ctx.apply({ op: "practice", skill: skillId, to: Math.min(99, next) });
-      toast.success(`${label} practice +${gain}%`);
-    }
-    ctx.onAction?.(`I spend a while training my ${label}.`);
+    ctx.onAction?.(`I spend a while training my ${label}.`, { skill: skillId, skillLabel: label, train: true });
   };
 
   const groups = definition.sheet.abilities.map((ability) => ({
@@ -1072,6 +1221,11 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
       toast.error(`${t.name} needs ${realmName(t.realm)}.`);
       return;
     }
+    const resting = ctx.cooldowns?.[t.name.toLowerCase()] ?? 0;
+    if (resting > 0) {
+      toast.error(`${t.name} is still recovering (${resting} more turn${resting === 1 ? "" : "s"}).`);
+      return;
+    }
     if ((qi && qi.value < t.qi) || (stamina && stamina.value < t.stamina)) {
       toast.error(`Not enough Qi or Stamina for ${t.name} (${t.qi} Qi, ${t.stamina} Stamina).`);
       return;
@@ -1127,6 +1281,12 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
         <p className={cn("mt-1.5 text-[0.78rem]", realmOk ? "text-white/50" : "text-rose-300")}>
           Requires {realmName(t.realm)}
           {realmOk ? "" : ` (you are ${realmName(realmIndex)})`}. Adds {signed(t.power)} to the {skillLabel(t.skill)} check.
+          {voyageTechniqueCooldown(t.power) > 0
+            ? ` Rests ${voyageTechniqueCooldown(t.power)} turn${voyageTechniqueCooldown(t.power) === 1 ? "" : "s"} after use.`
+            : " No cooldown."}
+          {(ctx.cooldowns?.[t.name.toLowerCase()] ?? 0) > 0 && (
+            <span className="text-amber-300"> Recovering: {ctx.cooldowns?.[t.name.toLowerCase()]} turn(s).</span>
+          )}
         </p>
         <div className="mt-3 flex justify-end">
           {isLocked ? (
