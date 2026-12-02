@@ -10131,7 +10131,8 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
           const done = (target?.objectives ?? []).filter((o) => o.startsWith("[Done]"));
           if (report.objectiveDone && open[0]) done.push(`[Done] ${open.shift()}`);
           const next = report.quest?.objective;
-          if (next && !open.some((o) => o.toLowerCase() === next.toLowerCase())) open.unshift(next);
+          const known = [...open, ...done.map((o) => o.replace(/^\[Done\]\s*/, ""))];
+          if (next && !known.some((o) => o.toLowerCase() === next.toLowerCase())) open.unshift(next);
           const completed = report.quest?.status === "completed";
           const objectives = completed ? [...done, ...open.map((o) => `[Done] ${o}`)] : [...done, ...open];
           questOut = {

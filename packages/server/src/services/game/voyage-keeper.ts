@@ -37,9 +37,9 @@ const MAX_ITEMS = 6;
 // back empty), so the keeper is shown worked turns instead, one of them with nothing to report.
 const KEEPER_EXAMPLES = [
   "EXAMPLE",
-  "PLAYER ACTION: I buy a healing pill from the merchant and drink the wine he offers, then walk to the inn.",
-  "NARRATOR REPLY: The merchant hands you a Healing Pill for 20 coins. You down the wine. Soon you push open the door of the Drunken Crane Inn, where a bandit leaps at you with a knife!",
-  'ANSWER: {"items_gained":[{"name":"Healing Pill","count":1}],"items_lost":[{"name":"Coins","count":20}],"quest":null,"objective_done":false,"arrived_at":"Drunken Crane Inn","fight_started":true,"minutes_passed":30}',
+  "PLAYER ACTION: I give the gate guard the Iron Key, buy a healing pill from the merchant for 20 coins, then walk to the inn.",
+  "NARRATOR REPLY: The guard pockets the Iron Key with a nod. The merchant hands you a Healing Pill. Soon you push open the door of the Drunken Crane Inn, where a bandit leaps at you with a knife!",
+  'ANSWER: {"items_gained":[{"name":"Healing Pill","count":1}],"items_lost":[{"name":"Iron Key","count":1},{"name":"Coins","count":20}],"quest":null,"objective_done":false,"arrived_at":"Drunken Crane Inn","fight_started":true,"minutes_passed":30}',
   "",
   "EXAMPLE",
   "PLAYER ACTION: I search the shrine for the lost scroll the elder asked for.",
@@ -67,7 +67,7 @@ export function buildKeeperMessages(ctx: KeeperContext): Array<{ role: "system" 
     "You are the state keeper of a text RPG. You never write story. You read one turn and report, as JSON, only what plainly happened in it.",
     "Rules:",
     "- items_gained: things the player character clearly received, found, bought, looted, picked up or was given in this turn. This includes something the PLAYER ACTION takes or picks up, unless the reply says it failed. Short names (Jade Token, not the jade token my opponent dropped). Never items only mentioned, offered or imagined.",
-    "- items_lost: things from the player's bag that were clearly used up, eaten, drunk, given away, sold, broken or lost in this turn. Use the bag's exact names.",
+    "- items_lost: things from the player's bag that were clearly used up, eaten, drunk, given away, handed over, sold, broken or lost in this turn. Use the bag's exact names.",
     "- Money counts as an item named exactly like the money item in the bag (for example Coins).",
     '- quest: when an NPC gives the player a task or the player accepts one, status "new" with a short name (2-5 words) and the next concrete objective (an imperative under 12 words, such as "Find the hidden blade in Mistveil Forest"). When the player clearly advances a listed quest, status "progress" with the next objective. Only when the quest\'s whole goal is done (the item handed over, the foe beaten, the person found) status "completed"; finding the item is only "progress". Otherwise null.',
     "- objective_done: true only if the current objective of a listed quest was clearly finished in this turn.",
@@ -124,6 +124,29 @@ function itemList(value: unknown): Array<{ name: string; count: number }> {
   return out;
 }
 
+const HAND_OVER =
+  /\b(give|gives|gave|hand|hands|handed|deliver|delivers|delivered|present|presents|presented|sell|sells|sold|surrender|surrenders)\b/i;
+const REFUSED =
+  /\b(refuses?|refused|declines?|declined|keep it|hands? it back|gives? it back|returns? it to you|won't take|will not take)\b/i;
+
+/** Bag items the player's action plainly hands over, when the reply names the item and refuses nothing.
+ *  Money is left to the model: an amount is rarely in the action. */
+function handedOver(ctx: KeeperContext): Array<{ name: string; count: number }> {
+  if (!HAND_OVER.test(ctx.playerAction) || REFUSED.test(ctx.narration)) return [];
+  const action = ` ${norm(ctx.playerAction)} `;
+  const story = ` ${norm(ctx.narration)} `;
+  const out: Array<{ name: string; count: number }> = [];
+  for (const item of ctx.inventory) {
+    const key = norm(item.name);
+    if (key.length < 3 || /^(coins?|gold|silver|money|spirit stones?)$/.test(key)) continue;
+    // The full name in the action; the reply may name it loosely (its last word: "blade").
+    const tail = key.split(" ").pop() ?? key;
+    if (action.includes(` ${key} `) && (story.includes(` ${key} `) || story.includes(` ${tail} `)))
+      out.push({ name: item.name, count: 1 });
+  }
+  return out.slice(0, 2);
+}
+
 /** Reads the model's answer and keeps only what is true of the game: a lost item must be in the bag,
  *  a place must be on the map. */
 export function readKeeperReport(raw: unknown, ctx: KeeperContext): KeeperReport {
@@ -144,6 +167,11 @@ export function readKeeperReport(raw: unknown, ctx: KeeperContext): KeeperReport
     const held = findInBag(item.name);
     return held ? [{ name: held.name, count: Math.min(item.count, held.quantity) }] : [];
   });
+  // The Engine's own reading, as a backstop: the player plainly hands a bag item over and the reply
+  // does not refuse it (laptop test 2026-12-02: the blade was handed to the steward and stayed in the bag).
+  for (const item of handedOver(ctx)) {
+    if (!lost.some((one) => norm(one.name) === norm(item.name))) lost.push(item);
+  }
   const lostKeys = new Set(lost.map((item) => norm(item.name)));
   const gained = itemList(data.items_gained ?? data.itemsGained).filter((item) => !lostKeys.has(norm(item.name)));
 
