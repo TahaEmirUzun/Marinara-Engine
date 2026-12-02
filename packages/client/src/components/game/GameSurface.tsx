@@ -314,7 +314,7 @@ import { GameInput } from "./GameInput";
 import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
-import { VoyageRulesetPanel, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageGuessCheck, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
+import { VoyageRulesetPanel, VOYAGE_TRAINING_WORDS, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageGuessCheck, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
 import { GameProgressClocks } from "./GameProgressClocks";
@@ -12486,13 +12486,24 @@ function GameSurfaceComponent({
       const picked = voyageCheck;
       setVoyageCheck(null);
       // A training session rolls nothing; it is paid once the turn has gone out and been answered.
-      if (picked?.train && definition && activeChatId) {
+      // Words alone make one too ("I practise my sword all evening"), outside a fight.
+      const typedTraining =
+        !picked &&
+        definition &&
+        VOYAGE_TRAINING_WORDS.test(message) &&
+        !/\b(attack|enemy|foe|beast|ambush)\b/i.test(message)
+          ? voyageGuessCheck(message.replace(VOYAGE_TRAINING_WORDS, " "), definition.sheet.skills ?? [])
+          : null;
+      const training = picked?.train ? picked : typedTraining ? { ...typedTraining, train: true } : null;
+      if (training && definition && activeChatId) {
         const sent = await handleSendGameTurn(message, attachments, options);
         // The sheet as it stands after the Game Master's turn, not as it was before the send.
         const player = partyMembers.find((member) => member.id.startsWith("persona:"));
         const sheet = (rulesetSheetForRef.current ?? rulesetSheetFor)(player?.id ?? partyMembers[0]?.id);
         if (sheet?.status === "ok") {
-          const outcome = await voyageApplyTraining(sheet, picked.skill, picked.skillLabel);
+          // The session as the player wrote it and as the Game Master told it.
+          const reply = latestAssistantMsgRef.current?.content ?? "";
+          const outcome = await voyageApplyTraining(sheet, training.skill, training.skillLabel, `${message}\n${reply.slice(0, 1500)}`);
           if (outcome.ok) toast.success(outcome.message);
           else toast.error(outcome.message);
         }

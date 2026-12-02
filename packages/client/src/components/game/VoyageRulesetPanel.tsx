@@ -935,47 +935,123 @@ export function voyageBreakthroughStep(
 
 export const VOYAGE_TRAIN_COST = 8;
 
-/** Pays one training session (Stamina, practice, a rank at a full bar), once the message that says
- *  so has been sent and answered. Every op builds on the one before it. Returns what to tell the player. */
+/** What a session of one skill also works, and how much of it: sword drills tire and toughen the
+ *  body, sneaking teaches footwork, brewing pills teaches medicine. */
+const TRAINING_SIDE: Record<string, Record<string, number>> = {
+  swordsmanship: { endurance: 0.35, athletics: 0.2 },
+  fist_and_palm: { endurance: 0.35, athletics: 0.3 },
+  hidden_weapons: { perception: 0.3, movement_arts: 0.15 },
+  movement_arts: { athletics: 0.35, endurance: 0.25 },
+  stealth: { movement_arts: 0.3, perception: 0.2 },
+  athletics: { endurance: 0.4, movement_arts: 0.15 },
+  endurance: { athletics: 0.3 },
+  qi_control: { endurance: 0.15 },
+  perception: { insight: 0.2 },
+  insight: { perception: 0.2 },
+  alchemy: { medicine: 0.3, lore: 0.2 },
+  formations: { lore: 0.3, qi_control: 0.2 },
+  lore: { insight: 0.15 },
+  medicine: { alchemy: 0.25, lore: 0.2 },
+  persuasion: { insight: 0.25 },
+  intimidation: { persuasion: 0.2 },
+  deception: { insight: 0.2, persuasion: 0.2 },
+};
+
+/** Words that make a message a training session rather than an action. */
+export const VOYAGE_TRAINING_WORDS = /\b(train|practi[cs]e|drill|spar|exercis|hone|rehears|study|studie)\w*/i;
+
+/** How long and how hard the session was, from its words: "all evening" counts more than "briefly",
+ *  "until I collapse" more than an easy round. */
+function sessionScale(text: string): { length: number; effort: number } {
+  const t = text.toLowerCase();
+  const length = /\b(all (night|evening|day|morning|afternoon)|whole (night|day|evening)|for hours|hours|until (dawn|dusk|nightfall|sunrise)|days?)\b/.test(t)
+    ? 1.6
+    : /\b(briefly|a moment|a few minutes|quick(ly)?|short)\b/.test(t)
+      ? 0.5
+      : 1;
+  const effort = /\b(relentless(ly)?|until (i|my) (collapse|drop)|exhaust\w*|push(ed|ing)? (myself|my body)|grueling|brutal(ly)?|hard|without rest)\b/.test(t)
+    ? 1.25
+    : /\b(gently|lightly|leisurely|casually)\b/.test(t)
+      ? 0.7
+      : 1;
+  return { length, effort };
+}
+
+/** Pays one training session once the message has been sent and answered. The skill trained gains
+ *  most; other skills the session named, and those it works on the side, gain less; how long and
+ *  hard it was scales the gain and the Stamina it costs. Every op builds on the one before it. */
 export async function voyageApplyTraining(
   sheet: Extract<GameCharacterSheetRuleset, { status: "ok" }>,
   skillId: string,
   label: string,
+  text = "",
 ): Promise<{ ok: boolean; message: string }> {
   const { definition, envelope, items } = sheet;
   const build = envelope?.build;
   if (!build || sheet.readOnly) return { ok: false, message: "This sheet cannot change." };
   const tiers = definition.resolution.proficiencyTiers;
+  const skills = definition.sheet.skills ?? [];
   const resolved = readRulesetLive(definition, build, sheet.live, items);
   const evaluated = evaluateRulesetSheet(definition, build, items ? { ...resolved, items } : resolved);
+  const { length, effort } = sessionScale(text);
   const stamina = resolved.pools.find((p) => p.key === "stamina");
-  if (stamina && stamina.value < VOYAGE_TRAIN_COST)
+  const wanted = Math.round(VOYAGE_TRAIN_COST * length * effort);
+  if (stamina && stamina.value < Math.min(VOYAGE_TRAIN_COST, wanted))
     return { ok: false, message: `Not enough Stamina to train (${VOYAGE_TRAIN_COST} needed).` };
+  // A body that runs out of Stamina stops early: the session counts for what it could pay.
+  const paid = stamina ? Math.min(stamina.value, wanted) : wanted;
+  const scale = length * effort * (wanted > 0 ? paid / wanted : 1);
+
+  // Weights: the skill trained 1; any other skill the words name 0.6; what the sessions work on the side.
+  const plain = text.replace(/\[[^\]]*\]/g, " ");
+  const weights = new Map<string, number>([[skillId, 1]]);
+  for (const skill of skills) {
+    if (skill.id === skillId) continue;
+    const named =
+      new RegExp(`\\b${skill.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(plain) ||
+      (SKILL_WORDS[skill.id]?.test(plain) ?? false);
+    if (named) weights.set(skill.id, 0.6);
+  }
+  for (const [main, weight] of [...weights]) {
+    for (const [side, share] of Object.entries(TRAINING_SIDE[main] ?? {})) {
+      if (!skills.some((k) => k.id === side)) continue;
+      weights.set(side, Math.max(weights.get(side) ?? 0, weight * share));
+    }
+  }
+  const aligned = alignedSkillsOf(definition, envelope);
   const affinity = resolved.tracks.find((t) => t.id === "path_affinity")?.value ?? 0;
-  const tier = evaluated.skillTiers[skillId] ?? tiers[0]!.id;
-  const tierIndex = tiers.findIndex((t) => t.id === tier);
-  const aligned = alignedSkillsOf(definition, envelope).has(skillId);
-  const gain = Math.max(3, 8 + (aligned ? 6 : 0) + Math.max(0, affinity) - tierIndex * 2);
-  const before = resolved.progress?.[skillId] ?? 0;
-  const next = before + gain;
-  const rankUp = next >= 99 && tierIndex < tiers.length - 1;
   const ops: RulesetSheetOp[] = [];
-  if (stamina) ops.push({ op: "spend", pool: "stamina", amount: VOYAGE_TRAIN_COST });
-  ops.push({ op: "practice", skill: skillId, to: rankUp ? 0 : Math.min(99, next) });
-  if (rankUp) ops.push({ op: "track", track: "breakthrough", by: 5 });
+  if (stamina && paid > 0) ops.push({ op: "spend", pool: "stamina", amount: paid });
+  const raised: Record<string, string> = {};
+  const parts: string[] = [];
+  for (const [id, weight] of weights) {
+    const tier = evaluated.skillTiers[id] ?? tiers[0]!.id;
+    const tierIndex = tiers.findIndex((t) => t.id === tier);
+    const per = Math.max(3, 8 + (aligned.has(id) ? 6 : 0) + Math.max(0, affinity) - tierIndex * 2);
+    const gain = Math.round(per * weight * scale);
+    if (gain < 1) continue;
+    const next = (resolved.progress?.[id] ?? 0) + gain;
+    const rankUp = next >= 99 && tierIndex < tiers.length - 1;
+    ops.push({ op: "practice", skill: id, to: rankUp ? 0 : Math.min(99, next) });
+    const name = skills.find((k) => k.id === id)?.label ?? id;
+    if (rankUp) {
+      raised[id] = tiers[tierIndex + 1]!.id;
+      ops.push({ op: "track", track: "breakthrough", by: 5 });
+      parts.push(`${name} rose to ${tiers[tierIndex + 1]!.label}!`);
+    } else parts.push(`${name} +${gain}%`);
+  }
   let live = sheet.live;
   for (const op of ops) {
     const applied = applyRulesetSheetOp(definition, build, live, op, undefined, items);
     if (applied.ok) live = applied.live;
   }
   if (live && live !== sheet.live) sheet.onLiveChange(live);
-  if (rankUp) {
-    const nextTier = tiers[tierIndex + 1]!;
-    const skills = (build as { skills?: Record<string, string> }).skills;
-    await sheet.onEnvelopeSave({ ...envelope!, build: { ...build, skills: { ...skills, [skillId]: nextTier.id } } });
-    return { ok: true, message: `${label} rose to ${nextTier.label}! +5 Breakthrough progress.` };
+  if (Object.keys(raised).length > 0) {
+    const owned = (build as { skills?: Record<string, string> }).skills;
+    await sheet.onEnvelopeSave({ ...envelope!, build: { ...build, skills: { ...owned, ...raised } } });
   }
-  return { ok: true, message: `${label} practice +${gain}%` };
+  if (parts.length === 0) return { ok: false, message: `${label}: too little time to learn anything.` };
+  return { ok: true, message: `Training: ${parts.join(", ")}${stamina ? ` (Stamina -${paid})` : ""}` };
 }
 
 function skillDescription(definition: RulesetDefinition, skillId: string): string | undefined {
