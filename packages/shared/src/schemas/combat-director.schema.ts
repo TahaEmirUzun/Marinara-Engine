@@ -339,7 +339,9 @@ export const combatDirectorStartSchema = z.object({
           .catch(undefined),
         power: combatDirectorNumSchema.max(20).optional(),
         element: z.string().max(100).optional(),
-        status: combatDirectorItemEffectSchema.shape.status,
+        // Fork voyage-ui: a status the model left without a name is dropped, not the whole fight
+        // (laptop playtest 2026-12-02: "mechanics.0.status.name" refused Han Lu's fight).
+        status: combatDirectorItemEffectSchema.shape.status.catch(undefined),
       }),
     )
     .max(32)
