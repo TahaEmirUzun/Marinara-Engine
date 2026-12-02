@@ -12488,8 +12488,9 @@ function GameSurfaceComponent({
       // A training session rolls nothing; it is paid once the turn has gone out and been answered.
       if (picked?.train && definition && activeChatId) {
         const sent = await handleSendGameTurn(message, attachments, options);
+        // The sheet as it stands after the Game Master's turn, not as it was before the send.
         const player = partyMembers.find((member) => member.id.startsWith("persona:"));
-        const sheet = rulesetSheetFor(player?.id ?? partyMembers[0]?.id);
+        const sheet = (rulesetSheetForRef.current ?? rulesetSheetFor)(player?.id ?? partyMembers[0]?.id);
         if (sheet?.status === "ok") {
           const outcome = await voyageApplyTraining(sheet, picked.skill, picked.skillLabel);
           if (outcome.ok) toast.success(outcome.message);
@@ -12501,12 +12502,18 @@ function GameSurfaceComponent({
         return handleSendGameTurn(message, attachments, options);
       }
       const skills = definition.sheet.skills ?? [];
-      const guessed = picked ?? voyageGuessCheck(message, skills);
-      if (!guessed) return handleSendGameTurn(message, attachments, options);
       // Every sent turn brings each resting technique a turn closer; one still resting is tried as
       // the bare skill, with no bonus and no cost.
       const cooldowns: Record<string, number> = {};
       for (const [name, turns] of Object.entries(voyageCooldowns)) if (turns > 1) cooldowns[name] = turns - 1;
+      const guessed = picked ?? voyageGuessCheck(message, skills);
+      if (!guessed) {
+        if (Object.keys(voyageCooldowns).length > 0) {
+          setVoyageCooldowns(cooldowns);
+          void api.patch(`/chats/${activeChatId}/metadata`, { voyageCooldowns: cooldowns }).catch(() => undefined);
+        }
+        return handleSendGameTurn(message, attachments, options);
+      }
       const sourceKey = guessed.source?.toLowerCase();
       const resting = sourceKey ? (voyageCooldowns[sourceKey] ?? 0) : 0;
       const check: VoyageCheckPick =
