@@ -10106,7 +10106,13 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
     // Quest and clock, in one metadata write.
     let questOut: { name: string; objective: string | null; status: string } | null = null;
     let xpOut: { name: string; xp: number; level: number } | null = null;
+    let techniqueOut: string | null = null;
     const time = report.minutesPassed > 0 ? advanceGameTime(meta.gameTime as never, report.minutesPassed) : null;
+    // Fork voyage-ui: a technique found in the story goes on the player's sheet as discovered (locked).
+    const pinnedForTechnique =
+      report.techniqueFound && meta.gameRuleset != null
+        ? resolveGameRuleset(meta, await loadRulesetRegistry(app.db))
+        : null;
     await chats.patchMetadata(
       chatId,
       (current) => {
@@ -10151,6 +10157,9 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
             status: completed ? "completed" : "active",
             description: target?.description || (open[0] ?? `${name}.`),
             objectives,
+            ...(report.quest?.giver ? { giver: report.quest.giver } : {}),
+            ...(report.quest?.location ? { location: report.quest.location } : {}),
+            ...(report.quest?.reward ? { reward: report.quest.reward } : {}),
           });
           // Story progress earns experience too, as in Voyage: a finished objective and, more, a finished quest.
           const storyXp =
@@ -10170,6 +10179,22 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
               card === player ? { ...card, marinara: { ...before, ...awarded.progression } } : card,
             );
             xpOut = { name: String(player.name ?? playerName), xp: storyXp, level: awarded.progression.level };
+          } else if (storyXp > 0) {
+            // A ruleset game keeps no MRPG level: the client turns story progress into the sheet's own
+            // advancement (a cultivation game's breakthrough progress). Level 0 says so.
+            xpOut = { name: playerName, xp: storyXp, level: 0 };
+          }
+        }
+        if (report.techniqueFound && pinnedForTechnique?.status === "ok") {
+          const discovered = voyageDiscoverTechnique(
+            pinnedForTechnique.definition,
+            (patch.gameCharacterCards ?? current.gameCharacterCards) as unknown,
+            playerName,
+            report.techniqueFound,
+          );
+          if (discovered) {
+            patch.gameCharacterCards = discovered.cards;
+            techniqueOut = discovered.name;
           }
         }
         return patch;
@@ -10179,6 +10204,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
 
     return {
       xp: xpOut,
+      technique: techniqueOut,
       gained: applied.gained,
       lost: applied.lost,
       quest: questOut,
@@ -12590,6 +12616,35 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       return { journal: nextJournal };
     },
   );
+
+  // ── POST /game/:chatId/journal/quests/:questId (fork voyage-ui) ──
+  // The quest log's own buttons: abandon a quest, or set the one the action bar follows.
+  app.post<{ Params: { chatId: string; questId: string } }>("/:chatId/journal/quests/:questId", async (req, reply) => {
+    const body = z
+      .object({ status: z.enum(["active", "completed", "failed"]).optional(), tracked: z.boolean().optional() })
+      .parse(req.body ?? {});
+    const chats = createChatsStorage(app.db);
+    let nextJournal: Journal | null = null;
+    const updated = await chats.patchMetadata(req.params.chatId, (current) => {
+      const journal = (current.gameJournal as Journal) ?? createJournal();
+      if (!journal.quests.some((quest) => quest.id === req.params.questId)) {
+        throw Object.assign(new Error("Quest not found"), { statusCode: 404 });
+      }
+      nextJournal = {
+        ...journal,
+        quests: journal.quests.map((quest) => {
+          const own = quest.id === req.params.questId;
+          const next = { ...quest } as typeof quest & { tracked?: boolean };
+          if (own && body.status) next.status = body.status;
+          if (body.tracked !== undefined) next.tracked = own ? body.tracked : body.tracked ? false : next.tracked;
+          return next;
+        }),
+      };
+      return { gameJournal: nextJournal };
+    });
+    if (!updated || !nextJournal) return notFound(reply, "Chat not found");
+    return { journal: nextJournal };
+  });
 
   // ── PUT /game/:chatId/notes ──
   app.put<{ Params: { chatId: string } }>("/:chatId/notes", async (req) => {
@@ -17069,4 +17124,57 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
 
     return { ok: true, messageId: restoreMsg.id };
   });
+}
+
+/** Fork voyage-ui: puts a technique the story handed the player on their sheet's `discovered` list,
+ *  as a catalog technique when the ruleset lists one by that name, else as a new one at the player's
+ *  realm. Returns the cards to save and the name, or null when nothing changed. */
+function voyageDiscoverTechnique(
+  definition: { catalogs?: Array<{ id: string; entries?: unknown[] }>; sheet: { lists: Array<{ id: string }> } },
+  rawCards: unknown,
+  playerName: string,
+  found: string,
+): { cards: Array<Record<string, unknown>>; name: string } | null {
+  if (!definition.sheet.lists.some((list) => list.id === "discovered")) return null;
+  const cards = Array.isArray(rawCards) ? (rawCards as Array<Record<string, unknown>>) : [];
+  const key = normalizeCharacterLookupName(playerName);
+  const player =
+    cards.find((card) => normalizeCharacterLookupName(String(card.name ?? "")) === key) ??
+    cards.find((card) => card.rulesetSheet);
+  const sheet = player?.rulesetSheet as { v?: number; build?: { lists?: Record<string, unknown[]>; fields?: Record<string, unknown> } } | undefined;
+  if (!player || !sheet?.build) return null;
+  const lists = sheet.build.lists ?? {};
+  const norm = (value: unknown) => String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const wanted = norm(found);
+  const has = (list: string) => (lists[list] ?? []).some((row) => norm((row as Record<string, unknown>).name) === wanted);
+  if (has("techniques") || has("discovered")) return null;
+  const entries = (definition.catalogs ?? []).find((catalog) => catalog.id === "techniques")?.entries ?? [];
+  const entry = (entries as Array<{ label?: string; rows?: Array<{ list: string; values: Record<string, unknown> }> }>).find(
+    (one) => norm(one.label) === wanted || norm(one.label).includes(wanted) || wanted.includes(norm(one.label)),
+  );
+  let row: Record<string, unknown>;
+  if (entry?.rows?.[0]) {
+    row = { ...entry.rows[0].values };
+  } else {
+    const realmOrder = ["mortal", "body_tempering", "qi_condensation", "foundation", "core_formation", "nascent_soul", "soul_transformation", "void_refinement", "immortal_ascension"];
+    const realm = Math.max(0, realmOrder.indexOf(String(sheet.build.fields?.realm ?? "body_tempering")));
+    const tiers = ["mortal", "mortal", "spirit", "spirit", "earth", "earth", "immortal", "immortal", "heaven"];
+    const base = 3 + realm * 3 + 6;
+    row = {
+      name: found.slice(0, 60),
+      notes: "A technique found in the story.",
+      skill: "qi_control",
+      power: 3,
+      qi: base,
+      stamina: Math.round(base * 0.5),
+      realm,
+      tier: tiers[realm] ?? "mortal",
+      path: "any",
+    };
+  }
+  const nextSheet = { ...sheet, build: { ...sheet.build, lists: { ...lists, discovered: [...(lists.discovered ?? []), row] } } };
+  return {
+    cards: cards.map((card) => (card === player ? { ...card, rulesetSheet: nextSheet } : card)),
+    name: String(row.name),
+  };
 }

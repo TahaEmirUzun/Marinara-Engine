@@ -20,6 +20,7 @@ import {
   Check,
   Globe2,
   Download,
+  Flag,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { GAME_WINDOW_CONTENT_CLASS } from "../../lib/chat-widget-colors";
@@ -57,6 +58,11 @@ interface QuestEntry {
   status: "active" | "completed" | "failed";
   description: string;
   objectives: string[];
+  giver?: string;
+  location?: string;
+  reward?: string;
+  tracked?: boolean;
+  discoveredAt?: string;
 }
 
 interface Journal {
@@ -96,9 +102,10 @@ interface GameJournalProps {
   worldKit?: ComponentProps<typeof GameMakeWorld>["ownKit"];
 }
 
-type TabId = "all" | "npcs" | "locations" | "inventory" | "library" | "notes" | "world";
+type TabId = "quests" | "all" | "npcs" | "locations" | "inventory" | "library" | "notes" | "world";
 
 const TABS: Array<{ id: TabId; label: string; labelKey?: string; icon: typeof ScrollText }> = [
+  { id: "quests", label: "Quests", icon: Flag },
   { id: "all", label: "Timeline", icon: ScrollText },
   { id: "npcs", label: "NPCs", icon: Users },
   { id: "locations", label: "Map", icon: MapPin },
@@ -224,7 +231,7 @@ export function GameJournal({
   const overworldEnabled = useOverworldGamesEnabled();
   const { t: localizeUi } = useUiTranslation();
   const [journal, setJournal] = useState<Journal | null>(null);
-  const [activeTab, setActiveTab] = useState<TabId>("all");
+  const [activeTab, setActiveTab] = useState<TabId>("quests");
   const [playerNotes, setPlayerNotes] = useState("");
   const [notesSaved, setNotesSaved] = useState(true);
   const [removingNpcName, setRemovingNpcName] = useState<string | null>(null);
@@ -441,6 +448,22 @@ export function GameJournal({
         data-game-journal-scroll
         className="relative min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-y-contain p-4 [-webkit-overflow-scrolling:touch]"
       >
+        {activeTab === "quests" && (
+          <QuestsView
+            quests={journal.quests ?? []}
+            onChange={async (questId, change) => {
+              try {
+                const result = await api.post<{ journal: Journal }>(
+                  `/game/${chatId}/journal/quests/${encodeURIComponent(questId)}`,
+                  change,
+                );
+                setJournal(result.journal);
+              } catch {
+                toast.error("Could not update the quest.");
+              }
+            }}
+          />
+        )}
         {activeTab === "all" && <MarinaraLegacyUpgrade chatId={chatId} />}
         {activeTab === "all" && (
           <TimelineView
@@ -1137,6 +1160,137 @@ function NotesView({ notes, onChange, saved }: { notes: string; onChange: (text:
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+// ── Quests (fork voyage-ui): Voyage's quest log ──
+
+function QuestsView({
+  quests,
+  onChange,
+}: {
+  quests: QuestEntry[];
+  onChange: (questId: string, change: { status?: QuestEntry["status"]; tracked?: boolean }) => Promise<void> | void;
+}) {
+  const [query, setQuery] = useState("");
+  const match = (quest: QuestEntry) =>
+    !query.trim() ||
+    [quest.name, quest.description, quest.giver, quest.location, quest.reward, ...quest.objectives]
+      .filter(Boolean)
+      .some((text) => String(text).toLowerCase().includes(query.trim().toLowerCase()));
+  const active = quests.filter((quest) => quest.status === "active" && match(quest));
+  // The tracked quest, else the newest one, is the one the action bar follows.
+  const trackedId = (active.find((quest) => quest.tracked) ?? active[active.length - 1])?.id;
+  const inProgress = [...active].sort((a, b) => (a.id === trackedId ? -1 : b.id === trackedId ? 1 : 0));
+  const done = quests.filter((quest) => quest.status !== "active" && match(quest));
+
+  const card = (quest: QuestEntry) => {
+    const isTracked = quest.id === trackedId;
+    const objectives = quest.objectives.map((objective) => ({
+      done: objective.startsWith("[Done]"),
+      text: objective.replace(/^\[Done\]\s*/, ""),
+    }));
+    return (
+      <div
+        key={quest.id}
+        className={cn(
+          "rounded-xl border px-4 py-3",
+          isTracked ? "border-sky-400/40 bg-sky-500/[0.06]" : "border-white/10 bg-white/[0.03]",
+          quest.status !== "active" && "opacity-70",
+        )}
+      >
+        <div className="text-[0.62rem] font-semibold tracking-[0.12em] uppercase">
+          {quest.status === "completed" ? (
+            <span className="text-emerald-300">Completed</span>
+          ) : quest.status === "failed" ? (
+            <span className="text-rose-300">Abandoned</span>
+          ) : isTracked ? (
+            <span className="text-sky-300">Active</span>
+          ) : (
+            <span className="text-white/45">Accepted</span>
+          )}
+        </div>
+        <div className="mt-0.5 text-sm font-semibold text-white/90">{quest.name}</div>
+        {(quest.giver || quest.location) && (
+          <div className="mt-0.5 text-[0.7rem] text-white/50">
+            {quest.giver && <>From {quest.giver}</>}
+            {quest.giver && quest.location && " · "}
+            {quest.location && <>At {quest.location}</>}
+          </div>
+        )}
+        {quest.description && <p className="mt-2 text-xs leading-relaxed text-white/70">{quest.description}</p>}
+        {objectives.length > 0 && (
+          <>
+            <div className="mt-2.5 text-[0.7rem] font-semibold text-white/80">Objectives</div>
+            <ul className="mt-1 space-y-1">
+              {objectives.map((objective, index) => (
+                <li key={index} className="flex items-start gap-2 text-xs text-white/75">
+                  <span
+                    className={cn(
+                      "mt-0.5 inline-block h-3 w-3 shrink-0 rounded-sm border",
+                      objective.done ? "border-emerald-400 bg-emerald-400/70" : "border-white/40",
+                    )}
+                  />
+                  <span className={cn(objective.done && "text-white/40 line-through")}>{objective.text}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {quest.reward && (
+          <div className="mt-2.5 text-xs text-amber-200/90">
+            <span className="font-semibold">Reward:</span> {quest.reward}
+          </div>
+        )}
+        {quest.status === "active" && (
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => void onChange(quest.id, { status: "failed" })}
+              className="rounded-xl border border-rose-400/40 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/10"
+            >
+              Abandon
+            </button>
+            {isTracked ? (
+              <button
+                type="button"
+                onClick={() => void onChange(quest.id, { tracked: false })}
+                className="rounded-xl border border-white/15 px-3 py-1.5 text-xs text-white/80 hover:bg-white/10"
+              >
+                Clear Active
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void onChange(quest.id, { tracked: true })}
+                className="rounded-xl bg-sky-400 px-3 py-1.5 text-xs font-medium text-black hover:bg-sky-300"
+              >
+                Set Active
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      <input
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Search quests"
+        className="w-full rounded-full bg-white/[0.06] px-4 py-2 text-xs text-white outline-none placeholder:text-white/40"
+      />
+      <div className="text-[0.65rem] font-semibold tracking-[0.12em] text-white/50 uppercase">In progress</div>
+      {inProgress.length ? inProgress.map(card) : <p className="text-xs text-white/40">No quests yet. Take a request from someone.</p>}
+      {done.length > 0 && (
+        <>
+          <div className="pt-2 text-[0.65rem] font-semibold tracking-[0.12em] text-white/50 uppercase">Finished</div>
+          {done.map(card)}
+        </>
+      )}
     </div>
   );
 }

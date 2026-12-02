@@ -23,10 +23,20 @@ export interface KeeperContext {
 export interface KeeperReport {
   gained: Array<{ name: string; count: number }>;
   lost: Array<{ name: string; count: number }>;
-  quest: { name: string; objective: string | null; status: "new" | "progress" | "completed" } | null;
+  quest: {
+    name: string;
+    objective: string | null;
+    status: "new" | "progress" | "completed";
+    /** Who gave it, where it is done, and what it pays, when the turn says so. */
+    giver?: string | null;
+    location?: string | null;
+    reward?: string | null;
+  } | null;
   objectiveDone: boolean;
   arrivedAt: string | null;
   minutesPassed: number;
+  /** A technique, martial art or manual the player clearly obtained or was taught this turn. */
+  techniqueFound: string | null;
   /** A real fight broke out in this turn and is not over yet. */
   fightStarted: boolean;
 }
@@ -39,18 +49,18 @@ const KEEPER_EXAMPLES = [
   "EXAMPLE",
   "PLAYER ACTION: I give the gate guard the Iron Key, buy a healing pill from the merchant for 20 coins, then walk to the inn.",
   "NARRATOR REPLY: The guard pockets the Iron Key with a nod. The merchant hands you a Healing Pill. Soon you push open the door of the Drunken Crane Inn, where a bandit leaps at you with a knife!",
-  'ANSWER: {"items_gained":[{"name":"Healing Pill","count":1}],"items_lost":[{"name":"Iron Key","count":1},{"name":"Coins","count":20}],"quest":null,"objective_done":false,"arrived_at":"Drunken Crane Inn","fight_started":true,"minutes_passed":30}',
+  'ANSWER: {"items_gained":[{"name":"Healing Pill","count":1}],"items_lost":[{"name":"Iron Key","count":1},{"name":"Coins","count":20}],"quest":null,"objective_done":false,"arrived_at":"Drunken Crane Inn","fight_started":true,"minutes_passed":30,"technique_found":null}',
   "",
   "EXAMPLE",
   "PLAYER ACTION: I search the shrine for the lost scroll the elder asked for.",
   "NARRATOR REPLY: Behind the altar you find the Lost Scroll, sealed with wax. You tuck it away and start back toward the village.",
   "(Quest listed: Find the Lost Scroll: Search the old shrine)",
-  'ANSWER: {"items_gained":[{"name":"Lost Scroll","count":1}],"items_lost":[],"quest":{"name":"Find the Lost Scroll","objective":"Bring the scroll back to the elder","status":"progress"},"objective_done":true,"arrived_at":null,"fight_started":false,"minutes_passed":20}',
+  'ANSWER: {"items_gained":[{"name":"Lost Scroll","count":1}],"items_lost":[],"quest":{"name":"Find the Lost Scroll","objective":"Bring the scroll back to the elder","status":"progress","giver":"Elder Mo","location":"Scripture Hall","reward":"50 contribution points"},"objective_done":true,"arrived_at":null,"fight_started":false,"minutes_passed":20,"technique_found":null}',
   "",
   "EXAMPLE",
   "PLAYER ACTION: I look around the courtyard and ask the guard about the weather.",
   'NARRATOR REPLY: The guard shrugs. "Rain by nightfall," he says, glancing at the grey sky over the courtyard.',
-  'ANSWER: {"items_gained":[],"items_lost":[],"quest":null,"objective_done":false,"arrived_at":null,"fight_started":false,"minutes_passed":5}',
+  'ANSWER: {"items_gained":[],"items_lost":[],"quest":null,"objective_done":false,"arrived_at":null,"fight_started":false,"minutes_passed":5,"technique_found":null}',
 ].join("\n");
 
 export function buildKeeperMessages(ctx: KeeperContext): Array<{ role: "system" | "user"; content: string }> {
@@ -69,11 +79,12 @@ export function buildKeeperMessages(ctx: KeeperContext): Array<{ role: "system" 
     "- items_gained: things the player character clearly received, found, bought, looted, picked up or was given in this turn. This includes something the PLAYER ACTION takes or picks up, unless the reply says it failed. Short names (Jade Token, not the jade token my opponent dropped). Never items only mentioned, offered or imagined.",
     "- items_lost: things from the player's bag that were clearly used up, eaten, drunk, given away, handed over, sold, broken or lost in this turn. Use the bag's exact names.",
     "- Money counts as an item named exactly like the money item in the bag (for example Coins).",
-    '- quest: when an NPC gives the player a task or the player accepts one, status "new" with a short name (2-5 words) and the next concrete objective (an imperative under 12 words, such as "Find the hidden blade in Mistveil Forest"). When the player clearly advances a listed quest, status "progress" with the next objective. Only when the quest\'s whole goal is done (the item handed over, the foe beaten, the person found) status "completed"; finding the item is only "progress". Otherwise null.',
+    '- quest: when an NPC gives the player a task or the player accepts one, status "new" with a short name (2-5 words), the next concrete objective (an imperative under 12 words, such as "Find the hidden blade in Mistveil Forest"), "giver" (who asked, a name), "location" (where it is done, a place name) and "reward" (what was promised, short); use null for any of these three the turn does not say. When the player clearly advances a listed quest, status "progress" with the next objective. Only when the quest\'s whole goal is done (the item handed over, the foe beaten, the person found) status "completed"; finding the item is only "progress". Otherwise null.',
     "- objective_done: true only if the current objective of a listed quest was clearly finished in this turn.",
     "- arrived_at: the exact name of a place from the PLACES list that the player character clearly arrived at in this turn, otherwise null. Never a place only mentioned or planned.",
     "- fight_started: true only if a real fight broke out in this turn (someone attacked, or the player attacked) and it is not over by the end of the reply. A threat, a challenge or a spar only talked about is false.",
     "- minutes_passed: how much in-world time this turn took, in minutes (a short talk 5, a lesson 60, a journey 120, a night's sleep 480).",
+    "- technique_found: the name of a martial art, technique or cultivation method the player character clearly obtained (a manual picked up, a scroll found) or was taught in this turn, otherwise null.",
     "When unsure, leave it out. Reply with the JSON object only.",
     "",
     KEEPER_EXAMPLES,
@@ -180,7 +191,18 @@ export function readKeeperReport(raw: unknown, ctx: KeeperContext): KeeperReport
   if (q && typeof q === "object" && typeof q.name === "string" && q.name.trim()) {
     const status = q.status === "completed" ? "completed" : q.status === "progress" ? "progress" : "new";
     const objective = typeof q.objective === "string" && q.objective.trim() ? q.objective.trim().slice(0, 240) : null;
-    quest = { name: q.name.trim().slice(0, 120), objective, status };
+    const text = (value: unknown, max: number) =>
+      typeof value === "string" && value.trim() && !/^(none|null|unknown|n\/a)$/i.test(value.trim())
+        ? value.trim().slice(0, max)
+        : null;
+    quest = {
+      name: q.name.trim().slice(0, 120),
+      objective,
+      status,
+      giver: text(q.giver, 80),
+      location: text(q.location, 80),
+      reward: text(q.reward, 160),
+    };
   }
 
   let arrivedAt: string | null = null;
@@ -204,6 +226,10 @@ export function readKeeperReport(raw: unknown, ctx: KeeperContext): KeeperReport
     objectiveDone: data.objective_done === true || data.objectiveDone === true,
     arrivedAt,
     minutesPassed,
+    techniqueFound:
+      typeof data.technique_found === "string" && data.technique_found.trim() && !/^null$/i.test(data.technique_found.trim())
+        ? data.technique_found.trim().replace(/\s*(manual|scroll)$/i, "").slice(0, 60)
+        : null,
     fightStarted: data.fight_started === true || data.fightStarted === true,
   };
 }

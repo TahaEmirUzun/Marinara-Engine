@@ -14,6 +14,8 @@ export interface VoyageShortcutEntry {
   detail?: string;
   /** What "+" puts in the draft. */
   insert: string;
+  /** The check picking it makes (a ruleset game's skill), handed back with the words. */
+  check?: { skill: string; skillLabel: string; source?: string; bonus?: number };
 }
 
 interface VoyageActionBarProps {
@@ -22,7 +24,7 @@ interface VoyageActionBarProps {
   abilities: VoyageShortcutEntry[];
   skills: VoyageShortcutEntry[];
   items: VoyageShortcutEntry[];
-  onInsert: (text: string) => void;
+  onInsert: (text: string, check?: VoyageShortcutEntry["check"]) => void;
   onOpenQuest?: () => void;
   /** The state keeper is reading the last turn. */
   busy?: boolean;
@@ -125,7 +127,7 @@ export function VoyageActionBar({
               <button
                 type="button"
                 onClick={() => {
-                  onInsert(entry.insert);
+                  onInsert(entry.insert, entry.check);
                   setMenu(null);
                 }}
                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"

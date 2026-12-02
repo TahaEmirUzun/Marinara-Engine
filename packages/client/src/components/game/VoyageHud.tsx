@@ -516,7 +516,7 @@ export function VoyageTopBar({
       )}
 
       {entries.length > 0 && (
-        <div className="pointer-events-auto flex max-w-full items-start gap-2.5 overflow-x-auto px-1 pt-1 pb-2">
+        <div className="pointer-events-auto flex max-w-full items-start gap-2.5 overflow-x-auto overflow-y-hidden px-1 pt-1 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {entries.map((entry) => (
             <HudCard
               key={entry.key}

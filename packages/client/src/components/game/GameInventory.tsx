@@ -1451,7 +1451,7 @@ function BearerStatusLine({
 
 /** What a ruleset item is: its category, rarity and tags, its stats, what it is, and how many one
  *  stack of it holds. One that binds says who may bind it, and once bound, whether it is cursed. */
-function RulesetItemDetails({
+export function RulesetItemDetails({
   details,
   bound,
   loaded,

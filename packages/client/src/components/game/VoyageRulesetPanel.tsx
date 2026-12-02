@@ -1,0 +1,1123 @@
+// ──────────────────────────────────────────────
+// Game: Voyage-style Character panel for a game on a RULESET (fork: voyage-ui)
+// The same five tabs as Voyage's character panel, read off the game's ruleset sheet instead of the
+// MRPG class: Stats (portrait, realm and breakthrough, resources, attributes, combat, rests),
+// Inventory (the bag with each item's tier, grade, stats and bonuses, and Equip / Use / Delete),
+// Skills (rank, check bonus, practice, what it does, Use and Train), Traits (what each pick gives)
+// and Abilities (learned techniques with their costs, and discovered ones still locked).
+// Every change goes through the same functions the full sheet and the inventory use.
+// ──────────────────────────────────────────────
+import { useMemo, useState, type ReactNode } from "react";
+import { ChevronDown, Dumbbell, Lock, Pencil, Search, Sparkles, Swords } from "lucide-react";
+import { toast } from "sonner";
+import {
+  applyRulesetSheetOp,
+  evaluateRulesetSheet,
+  gameInventoryStackLabel,
+  readRulesetLive,
+  type GameInventoryStack,
+  type GameInventoryWear,
+  type RulesetCatalogEntry,
+  type RulesetDefinition,
+  type RulesetItemBook,
+  type RulesetSheetEnvelope,
+  type RulesetSheetOp,
+} from "@marinara-engine/shared";
+import { cn, getAvatarCropStyle } from "../../lib/utils";
+import type { CharacterSheetCard, GameCharacterSheetRuleset } from "./GameCharacterSheet";
+import { RulesetItemDetails } from "./GameInventory";
+import { useRulesetDefinitionText } from "../../hooks/use-ruleset-text";
+
+type Tab = "stats" | "inventory" | "skills" | "traits" | "abilities";
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: "stats", label: "Stats" },
+  { id: "inventory", label: "Inventory" },
+  { id: "skills", label: "Skills" },
+  { id: "traits", label: "Traits" },
+  { id: "abilities", label: "Abilities" },
+];
+
+const POOL_COLORS: Record<string, string> = { health: "#22c55e", stamina: "#f59e0b", qi: "#38bdf8" };
+const TIER_COLORS: Record<string, string> = {
+  mortal: "#a1a1aa",
+  spirit: "#4ade80",
+  earth: "#60a5fa",
+  immortal: "#c084fc",
+  heaven: "#fbbf24",
+};
+const ABILITY_NAMES: Record<string, string> = {
+  str: "Strength",
+  dex: "Dexterity",
+  con: "Constitution",
+  int: "Intelligence",
+  wis: "Wisdom",
+  cha: "Charisma",
+};
+
+type OkRuleset = Extract<GameCharacterSheetRuleset, { status: "ok" }>;
+
+/** A check the player chose to make with their next action: the skill it rolls and what adds to it. */
+export interface VoyageCheckPick {
+  skill: string;
+  skillLabel: string;
+  /** The technique or item it is made with, when not the bare skill. */
+  source?: string;
+  /** What the technique adds on top of the sheet's own number. */
+  bonus?: number;
+}
+
+export interface VoyageRulesetPanelProps {
+  card: CharacterSheetCard;
+  ruleset: OkRuleset;
+  stacks: GameInventoryStack[];
+  itemBook?: RulesetItemBook;
+  onWear?: (stackId: string, wear: GameInventoryWear) => Promise<unknown> | void;
+  onUseItem?: (stackId: string, label: string) => Promise<unknown> | void;
+  onSetQuantity?: (stackId: string, quantity: number) => Promise<unknown> | void;
+  /** Puts words in the action box, and the check they make. */
+  onAction?: (text: string, check?: VoyageCheckPick) => void;
+  onEditSheet?: () => void;
+}
+
+// ── Small pieces ──
+
+function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="mt-6 mb-2 flex items-center justify-between">
+      <h3 className="text-[0.8rem] font-semibold tracking-[0.08em] text-white/70 uppercase">{children}</h3>
+      {right}
+    </div>
+  );
+}
+
+function Bar({ value, max, color, min = 0 }: { value: number; max: number; color: string; min?: number }) {
+  const pct = max > min ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100)) : 0;
+  return (
+    <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/10">
+      <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${pct}%`, background: color }} />
+    </div>
+  );
+}
+
+function Chip({ children, tone = "neutral" }: { children: ReactNode; tone?: "good" | "bad" | "neutral" | "tier" }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full px-2 py-0.5 text-[0.72rem]",
+        tone === "good" && "bg-emerald-500/12 text-emerald-300",
+        tone === "bad" && "bg-rose-500/12 text-rose-300",
+        tone === "neutral" && "bg-white/[0.07] text-white/70",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+function ActionButton({
+  children,
+  onClick,
+  tone = "primary",
+  disabled,
+  title,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  tone?: "primary" | "ghost" | "danger";
+  disabled?: boolean;
+  title?: string;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      disabled={disabled}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+      className={cn(
+        "rounded-xl px-3.5 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+        tone === "primary" && "bg-sky-400 text-black hover:bg-sky-300",
+        tone === "ghost" && "border border-white/15 text-white/85 hover:bg-white/10",
+        tone === "danger" && "border border-rose-400/40 text-rose-300 hover:bg-rose-500/10",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Expandable({
+  title,
+  detail,
+  right,
+  accent,
+  children,
+  defaultOpen = false,
+}: {
+  title: ReactNode;
+  detail?: ReactNode;
+  right?: ReactNode;
+  accent?: string;
+  children?: ReactNode;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div
+      className={cn("border-b border-white/[0.07]", accent && "border-l-2 pl-3")}
+      style={accent ? { borderLeftColor: accent } : undefined}
+    >
+      <button
+        type="button"
+        onClick={() => children && setOpen((o) => !o)}
+        className="flex w-full items-start gap-3 py-3 pr-1 text-left hover:bg-white/[0.02]"
+        aria-expanded={children ? open : undefined}
+      >
+        <div className="min-w-0 flex-1">
+          <div className="text-[0.95rem] font-medium text-white/90">{title}</div>
+          {detail && <div className="mt-1 text-[0.78rem] text-white/55">{detail}</div>}
+        </div>
+        {right}
+        {children && (
+          <ChevronDown size={15} className={cn("mt-1 shrink-0 text-white/40 transition-transform", open && "rotate-180")} />
+        )}
+      </button>
+      {open && children && <div className="pb-3 text-[0.85rem] leading-relaxed text-white/75">{children}</div>}
+    </div>
+  );
+}
+
+function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <label className="flex items-center gap-2 rounded-full bg-white/[0.06] px-4 py-2.5 text-white/60 focus-within:bg-white/10">
+      <Search size={16} />
+      <input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        className="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-white/40"
+      />
+    </label>
+  );
+}
+
+function signed(n: number): string {
+  return n >= 0 ? `+${n}` : `${n}`;
+}
+
+// ── Reading the sheet ──
+
+type Row = Record<string, string | number | boolean>;
+
+function rowsOf(envelope: RulesetSheetEnvelope | undefined, list: string): Row[] {
+  const rows = (envelope?.build as { lists?: Record<string, unknown> } | undefined)?.lists?.[list];
+  return Array.isArray(rows) ? (rows as Row[]) : [];
+}
+
+function catalogEntry(definition: RulesetDefinition, ref: unknown): RulesetCatalogEntry | undefined {
+  if (typeof ref !== "string" || !ref.includes("/")) return undefined;
+  const [catalogId, entryId] = ref.split("/");
+  const catalog = (definition.catalogs ?? []).find((c) => c.id === catalogId);
+  return (catalog?.entries as RulesetCatalogEntry[] | undefined)?.find((e) => e.id === entryId);
+}
+
+function catalogEntries(definition: RulesetDefinition, catalogId: string): RulesetCatalogEntry[] {
+  const catalog = (definition.catalogs ?? []).find((c) => c.id === catalogId);
+  return (catalog?.entries as RulesetCatalogEntry[] | undefined) ?? [];
+}
+
+/** The +/- a builder pick gives, as chips: "+1 STR", "-1 CHA", "Trained: Qi Control". */
+export function rulesetGrantChips(definition: RulesetDefinition, entry: RulesetCatalogEntry | undefined) {
+  const chips: Array<{ text: string; tone: "good" | "bad" | "neutral" }> = [];
+  const grants = (entry as { grants?: Record<string, unknown> } | undefined)?.grants as
+    | { abilities?: { add?: Record<string, number> }; trained?: { skills?: string[] }; sets?: Record<string, unknown> }
+    | undefined;
+  if (!grants) return chips;
+  for (const [ability, amount] of Object.entries(grants.abilities?.add ?? {})) {
+    const label = definition.sheet.abilities.find((a) => a.id === ability)?.short ?? ability.toUpperCase();
+    chips.push({ text: `${label} ${signed(amount)}`, tone: amount >= 0 ? "good" : "bad" });
+  }
+  for (const skill of grants.trained?.skills ?? []) {
+    const label = definition.sheet.skills?.find((s) => s.id === skill)?.label ?? skill;
+    chips.push({ text: `${label} trained`, tone: "good" });
+  }
+  return chips;
+}
+
+const RANK_STEP_LABEL = "Next rank";
+
+/** Words that point at a skill, for actions the player typed without picking one. Checked in order:
+ *  the first skill whose words appear wins, and a skill's own name always counts. */
+const SKILL_WORDS: Record<string, RegExp> = {
+  swordsmanship: /\b(sword|blade|slash|cut|parry|thrust|stab|draw (?:my|the) sword)\w*/i,
+  fist_and_palm: /\b(punch|palm|fist|kick|grapple|strike|wrestle|elbow|headbutt)\w*/i,
+  hidden_weapons: /\b(throw|needle|dart|shoot|arrow|bow|knife)\w*/i,
+  movement_arts: /\b(dodge|leap|jump|evade|flee|run|sprint|roll aside|sidestep|slip (?:past|away)|vault)\w*/i,
+  stealth: /\b(sneak|hide|creep|unseen|quietly|steal|pickpocket|shadow)\w*/i,
+  athletics: /\b(climb|swim|lift|push|pull|carry|break (?:down|open)|force)\w*/i,
+  endurance: /\b(endure|withstand|resist|hold (?:on|out)|bear the)\w*/i,
+  qi_control: /\b(qi|meditat|cultivat|circulat|breakthrough|absorb|refine)\w*/i,
+  perception: /\b(look|search|notice|spot|listen|watch|scan|examine|inspect|observe)\w*/i,
+  insight: /\b(read (?:his|her|their)|sense|intent|motive|trust|suspect)\w*/i,
+  alchemy: /\b(pill|brew|refine|alchem|herb|cauldron)\w*/i,
+  formations: /\b(array|formation|talisman|seal|ward)\w*/i,
+  lore: /\b(recall|remember|know about|history|legend|identify)\w*/i,
+  medicine: /\b(heal|treat|bandage|cure|poison|tend)\w*/i,
+  persuasion: /\b(persuade|convince|negotiate|bargain|plead|ask (?:him|her|them)|talk (?:him|her|them))\w*/i,
+  intimidation: /\b(threaten|intimidate|glare|scare|menace|warn)\w*/i,
+  deception: /\b(lie|bluff|deceive|pretend|disguise|trick|feint)\w*/i,
+};
+
+/** The check an action's words point at, or null for talk and moves that need no roll. */
+export function voyageGuessCheck(
+  text: string,
+  skills: ReadonlyArray<{ id: string; label: string }>,
+): VoyageCheckPick | null {
+  const plain = text.replace(/\[[^\]]*\]/g, " ");
+  // "Use Sword Qi Slash to ..." names the thing outright.
+  for (const skill of skills) {
+    if (new RegExp(`\\b${skill.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(plain)) {
+      return { skill: skill.id, skillLabel: skill.label };
+    }
+  }
+  for (const skill of skills) {
+    if (SKILL_WORDS[skill.id]?.test(plain)) return { skill: skill.id, skillLabel: skill.label };
+  }
+  return null;
+}
+
+// ── Panel ──
+
+export function VoyageRulesetPanel(props: VoyageRulesetPanelProps) {
+  const { ruleset } = props;
+  const { definition, envelope, live, items } = ruleset;
+  const [tab, setTab] = useState<Tab>("stats");
+  const build = envelope?.build;
+
+  const resolved = useMemo(
+    () => (build ? readRulesetLive(definition, build, live, items) : null),
+    [definition, build, live, items],
+  );
+  const evaluated = useMemo(
+    () => (build && resolved ? evaluateRulesetSheet(definition, build, items ? { ...resolved, items } : resolved) : null),
+    [definition, build, resolved, items],
+  );
+
+  const apply = (op: RulesetSheetOp): boolean => {
+    if (!build || ruleset.readOnly) return false;
+    const result = applyRulesetSheetOp(definition, build, live, op, undefined, items);
+    if (!result.ok) return false;
+    ruleset.onLiveChange(result.live);
+    return true;
+  };
+
+  if (!build || !resolved || !evaluated) {
+    return (
+      <div className="py-10 text-center text-sm text-white/55">
+        This character has no ruleset sheet yet.
+        {props.onEditSheet && (
+          <div className="mt-4">
+            <ActionButton onClick={props.onEditSheet}>Build the character</ActionButton>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const ctx: PanelContext = { ...props, build, resolved, evaluated, apply };
+
+  return (
+    <div className="flex min-h-0 flex-col">
+      <nav className="sticky top-0 z-10 -mx-3 -mt-3 mb-3 flex justify-center gap-5 border-b border-white/10 bg-zinc-950/95 px-3 pt-2 backdrop-blur">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={cn(
+              "border-b-2 px-1 pb-2.5 text-[0.95rem] font-medium transition-colors",
+              tab === t.id ? "border-white text-white" : "border-transparent text-white/55 hover:text-white/85",
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+      {tab === "stats" && <StatsTab ctx={ctx} />}
+      {tab === "inventory" && <InventoryTab ctx={ctx} />}
+      {tab === "skills" && <SkillsTab ctx={ctx} />}
+      {tab === "traits" && <TraitsTab ctx={ctx} />}
+      {tab === "abilities" && <AbilitiesTab ctx={ctx} />}
+    </div>
+  );
+}
+
+type PanelContext = VoyageRulesetPanelProps & {
+  build: NonNullable<RulesetSheetEnvelope["build"]>;
+  resolved: NonNullable<ReturnType<typeof readRulesetLive>>;
+  evaluated: ReturnType<typeof evaluateRulesetSheet>;
+  apply: (op: RulesetSheetOp) => boolean;
+};
+
+function fieldValue(ctx: PanelContext, id: string): unknown {
+  return (ctx.build as { fields?: Record<string, unknown> }).fields?.[id];
+}
+
+function fieldLabel(ctx: PanelContext, id: string): string | undefined {
+  const field = ctx.ruleset.definition.sheet.fields?.find((f) => f.id === id) as
+    | { values?: string[]; valueLabels?: Record<string, string>; default?: unknown }
+    | undefined;
+  const raw = fieldValue(ctx, id) ?? field?.default;
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  return field?.valueLabels?.[String(raw)] ?? String(raw);
+}
+
+// ── Stats ──
+
+function StatsTab({ ctx }: { ctx: PanelContext }) {
+  const { card, ruleset, resolved, evaluated } = ctx;
+  const definition = ruleset.definition;
+  const realm = fieldLabel(ctx, "realm");
+  const stage = fieldValue(ctx, "stage");
+  const subtitle = [
+    realm && `${realm}${stage ? ` · Stage ${stage}` : ""}`,
+    fieldLabel(ctx, "origin"),
+    fieldValue(ctx, "path") && fieldValue(ctx, "path") !== "none" ? fieldLabel(ctx, "path") : undefined,
+    fieldValue(ctx, "sect") ? String(fieldValue(ctx, "sect")) : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const breakthrough = resolved.tracks.find((t) => t.id === "breakthrough");
+  const otherTracks = resolved.tracks.filter((t) => t.id !== "breakthrough");
+  const [resting, setResting] = useState<string | null>(null);
+
+  return (
+    <div>
+      <div className="relative -mx-3 overflow-hidden rounded-xl">
+        {card.avatarUrl ? (
+          <div className="relative aspect-[4/5] w-full overflow-hidden">
+            <img
+              src={card.avatarUrl}
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover"
+              style={{ objectPosition: "50% 18%", ...getAvatarCropStyle(card.avatarCrop ?? null) }}
+            />
+          </div>
+        ) : (
+          <div className="flex aspect-[4/5] w-full items-center justify-center bg-gradient-to-br from-indigo-950 via-zinc-900 to-black text-7xl font-bold text-white/25">
+            {card.title.charAt(0).toUpperCase()}
+          </div>
+        )}
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/75 to-transparent px-5 pt-20 pb-4">
+          <div className="font-serif text-3xl font-semibold text-white">{card.title}</div>
+          {subtitle && (
+            <div className="mt-1 text-[0.72rem] font-semibold tracking-[0.14em] text-white/70 uppercase">{subtitle}</div>
+          )}
+        </div>
+        {ctx.onEditSheet && (
+          <button
+            type="button"
+            onClick={ctx.onEditSheet}
+            className="absolute top-3 right-3 flex items-center gap-1 rounded-full bg-black/60 px-3 py-1.5 text-xs text-white/85 backdrop-blur hover:bg-black/80"
+          >
+            <Pencil size={12} /> Full sheet
+          </button>
+        )}
+      </div>
+
+      {breakthrough && (
+        <>
+          <div className="mt-4 flex items-center gap-3 text-sm">
+            <span className="font-medium tracking-wide text-white/80 uppercase">
+              {realm ?? "Realm"}
+              {stage ? ` · Stage ${stage}` : ""}
+            </span>
+            <div className="h-px flex-1 bg-white/15" />
+            <span className="tabular-nums text-white/70">
+              {breakthrough.value} / {breakthrough.max} to breakthrough
+            </span>
+          </div>
+          <div className="mt-2 flex">
+            <Bar value={breakthrough.value} min={breakthrough.min} max={breakthrough.max} color="#a78bfa" />
+          </div>
+          {breakthrough.value >= breakthrough.max && ctx.onAction && (
+            <div className="mt-3 flex items-center justify-between rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2.5 text-sm text-violet-100">
+              <span>Ready to break through.</span>
+              <ActionButton
+                onClick={() =>
+                  ctx.onAction!("I enter closed-door meditation and attempt a breakthrough.", {
+                    skill: "qi_control",
+                    skillLabel: "Qi Control",
+                    source: "Breakthrough",
+                  })
+                }
+              >
+                Attempt
+              </ActionButton>
+            </div>
+          )}
+        </>
+      )}
+
+      <SectionTitle>Resources</SectionTitle>
+      {resolved.pools.map((pool) => (
+        <div key={pool.key} className="flex items-center gap-4 border-t border-white/[0.07] py-3.5">
+          <span className="w-24 shrink-0 text-[0.75rem] font-medium tracking-wide text-white/70 uppercase">{pool.label}</span>
+          <Bar value={pool.value} max={pool.max} color={POOL_COLORS[pool.key] ?? "#38bdf8"} />
+          <span className="w-20 shrink-0 text-right text-lg tabular-nums text-white">
+            {pool.value} / {pool.max}
+          </span>
+        </div>
+      ))}
+      {otherTracks.map((track) => (
+        <div key={track.id} className="flex items-center gap-4 border-t border-white/[0.07] py-3.5">
+          <span className="w-24 shrink-0 text-[0.75rem] font-medium tracking-wide text-white/70 uppercase">{track.label}</span>
+          <Bar value={track.value} min={track.min} max={track.max} color={track.value < 0 ? "#f43f5e" : "#a78bfa"} />
+          <span className="w-20 shrink-0 text-right text-lg tabular-nums text-white">{signed(track.value)}</span>
+        </div>
+      ))}
+
+      <SectionTitle>Attributes</SectionTitle>
+      <div className="grid grid-cols-2 border-t border-white/[0.07]">
+        {definition.sheet.abilities.map((ability, index) => (
+          <div
+            key={ability.id}
+            className={cn(
+              "flex items-center justify-between border-b border-white/[0.07] py-3.5",
+              index % 2 === 0 ? "border-r border-r-white/[0.07] pr-4" : "pl-4",
+            )}
+          >
+            <span className="text-[0.75rem] font-medium tracking-wide text-white/70 uppercase">
+              {ABILITY_NAMES[ability.id] ?? ability.label}
+            </span>
+            <span className="flex items-baseline gap-1.5">
+              <span className="text-xl tabular-nums text-white">{evaluated.abilityScores[ability.id]}</span>
+              <span className="text-xs tabular-nums text-white/45">{signed(evaluated.abilityMods[ability.id] ?? 0)}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {(evaluated.derived.attack_power !== undefined || evaluated.derived.defense !== undefined) && (
+        <>
+          <SectionTitle>Combat</SectionTitle>
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              ["Attack", evaluated.derived.attack_power],
+              ["Defense", evaluated.derived.defense],
+              ["Realm bonus", evaluated.derived.realm_bonus],
+            ]
+              .filter(([, v]) => v !== undefined)
+              .map(([label, value]) => (
+                <div key={label as string} className="rounded-xl bg-white/[0.05] px-3 py-2.5">
+                  <div className="text-[0.68rem] tracking-wide text-white/55 uppercase">{label}</div>
+                  <div className="text-xl tabular-nums text-white">{value as number}</div>
+                </div>
+              ))}
+          </div>
+        </>
+      )}
+
+      {resolved.conditions.some((c) => c.active) && (
+        <>
+          <SectionTitle>Conditions</SectionTitle>
+          <div className="flex flex-wrap gap-1.5">
+            {resolved.conditions
+              .filter((c) => c.active)
+              .map((c) => (
+                <Chip key={c.id} tone="bad">
+                  {c.label}
+                </Chip>
+              ))}
+          </div>
+        </>
+      )}
+
+      {ruleset.onRest && (definition.rests ?? []).length > 0 && (
+        <>
+          <SectionTitle>Rest</SectionTitle>
+          <div className="flex flex-wrap gap-2">
+            {(definition.rests ?? []).map((rest) => (
+              <ActionButton
+                key={rest.id}
+                tone="ghost"
+                disabled={!!resting || ruleset.readOnly}
+                onClick={async () => {
+                  setResting(rest.id);
+                  try {
+                    const note = await ruleset.onRest!(rest.id);
+                    toast.success(note ? `${rest.label}: ${note}` : `${rest.label} done.`);
+                  } finally {
+                    setResting(null);
+                  }
+                }}
+              >
+                {rest.label}
+              </ActionButton>
+            ))}
+          </div>
+        </>
+      )}
+
+      {card.gameCard?.shortDescription && (
+        <>
+          <SectionTitle>Background</SectionTitle>
+          <p className="text-sm leading-relaxed whitespace-pre-line text-white/75">{card.gameCard.shortDescription}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ── Inventory ──
+
+function InventoryTab({ ctx }: { ctx: PanelContext }) {
+  const { stacks, itemBook, ruleset } = ctx;
+  const definition = ruleset.definition;
+  const rulesetText = useRulesetDefinitionText(definition);
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState("all");
+  const [view, setView] = useState<"inventory" | "equipped">("inventory");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const categoryLabels = useMemo(
+    () => Object.fromEntries((definition.items?.categories ?? []).map((c) => [c.id, c.label])),
+    [definition],
+  );
+  const slots = definition.items?.slots ?? [];
+
+  const all = useMemo(
+    () =>
+      stacks.map((stack) => {
+        const entry = stack.item && itemBook ? itemBook.itemOf(stack.item) : undefined;
+        const category = entry?.coin ? "currency" : ((entry as { category?: string } | undefined)?.category ?? "other");
+        return { stack, entry, category, name: gameInventoryStackLabel(stack) };
+      }),
+    [stacks, itemBook],
+  );
+  const categories = [...new Set(all.map((item) => item.category))];
+  const shown = all.filter((item) => {
+    if ((view === "equipped" || chip === "equipped") && !item.stack.equipped) return false;
+    if (chip !== "all" && chip !== "equipped" && item.category !== chip) return false;
+    return !query.trim() || item.name.toLowerCase().includes(query.trim().toLowerCase());
+  });
+  const groups = new Map<string, typeof shown>();
+  for (const item of shown) groups.set(item.category, [...(groups.get(item.category) ?? []), item]);
+  const slotUse = (slot: string) =>
+    all
+      .filter((item) => item.stack.equipped)
+      .reduce((sum, item) => sum + Number((item.entry as { slots?: Record<string, number> } | undefined)?.slots?.[slot] ?? 0), 0);
+
+  const run = async (key: string, task: () => Promise<unknown> | void) => {
+    setBusy(key);
+    try {
+      await task();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="flex min-h-full flex-col">
+      <SearchBox value={query} onChange={setQuery} placeholder="Search inventory" />
+      {slots.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {slots.map((slot) => (
+            <Chip key={slot.id}>
+              {slot.label} {slotUse(slot.id)}/{slot.count}
+            </Chip>
+          ))}
+        </div>
+      )}
+      <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+        {[["all", "All"], ["equipped", "Equipped"], ...categories.map((c) => [c, categoryLabels[c] ?? "Currency"])].map(
+          ([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setChip(id!)}
+              className={cn(
+                "shrink-0 rounded-full border px-4 py-1.5 text-sm transition-colors",
+                chip === id ? "border-white/70 text-white" : "border-white/15 text-white/70 hover:border-white/35",
+              )}
+            >
+              {label}
+            </button>
+          ),
+        )}
+      </div>
+
+      <div className="flex-1">
+        {shown.length === 0 && (
+          <p className="py-6 text-center text-sm text-white/40">
+            {view === "equipped" || chip === "equipped" ? "Nothing equipped." : all.length ? "Nothing matches." : "The bag is empty."}
+          </p>
+        )}
+        {[...groups.entries()].map(([category, list]) => (
+          <div key={category}>
+            <SectionTitle>{categoryLabels[category] ?? (category === "currency" ? "Currency" : "Other")}</SectionTitle>
+            <div className="border-t border-white/[0.07]">
+              {list.map(({ stack, entry, name }) => {
+                const rarity = (entry as { rarity?: string } | undefined)?.rarity;
+                const grade = (entry as { stats?: Record<string, unknown> } | undefined)?.stats?.grade;
+                const wearable = !!(entry as { slots?: Record<string, number> } | undefined)?.slots;
+                const usable = !!(entry as { use?: unknown } | undefined)?.use;
+                const rarityLabel = definition.items?.rarities?.find((r) => r.id === rarity)?.label;
+                return (
+                  <Expandable
+                    key={stack.id}
+                    accent={stack.equipped ? "#38bdf8" : rarity ? TIER_COLORS[rarity] : undefined}
+                    title={
+                      <span className={cn(stack.equipped ? "text-sky-200" : "text-white/90")}>
+                        {name}
+                        {stack.quantity > 1 && <span className="ml-1 text-white/50">×{stack.quantity}</span>}
+                      </span>
+                    }
+                    detail={
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        {rarityLabel && (
+                          <span style={{ color: TIER_COLORS[rarity!] }}>
+                            {grade ? `${String(grade).charAt(0).toUpperCase()}${String(grade).slice(1)} ` : ""}
+                            {rarityLabel}
+                          </span>
+                        )}
+                        {stack.equipped && <span className="text-sky-300">· Equipped</span>}
+                      </span>
+                    }
+                  >
+                    {entry && (
+                      <RulesetItemDetails
+                        details={entry}
+                        rt={rulesetText}
+                        bound={stack.bound === true}
+                        loaded={stack.loaded}
+                        charges={stack.charges}
+                        usesLeft={stack.usesLeft}
+                        stackId={stack.id}
+                        storedEntries={stack.storedEntries}
+                      />
+                    )}
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {ctx.onSetQuantity && (
+                        <ActionButton
+                          tone="danger"
+                          disabled={busy === stack.id}
+                          onClick={() => {
+                            if (!window.confirm(`Throw away ${name}${stack.quantity > 1 ? ` ×${stack.quantity}` : ""}?`)) return;
+                            void run(stack.id, () => ctx.onSetQuantity!(stack.id, 0));
+                          }}
+                        >
+                          Delete
+                        </ActionButton>
+                      )}
+                      <div className="flex-1" />
+                      {wearable && ctx.onWear && (
+                        <ActionButton
+                          tone={stack.equipped ? "ghost" : "primary"}
+                          disabled={busy === stack.id}
+                          onClick={() => void run(stack.id, () => ctx.onWear!(stack.id, stack.equipped ? "unequip" : "equip"))}
+                        >
+                          {stack.equipped ? "Unequip" : "Equip"}
+                        </ActionButton>
+                      )}
+                      {usable && ctx.onUseItem && (
+                        <ActionButton disabled={busy === stack.id} onClick={() => void run(stack.id, () => ctx.onUseItem!(stack.id, name))}>
+                          Use
+                        </ActionButton>
+                      )}
+                      {!usable && !wearable && ctx.onAction && (
+                        <ActionButton tone="ghost" onClick={() => ctx.onAction!(`I use my ${name} to `)}>
+                          Use
+                        </ActionButton>
+                      )}
+                    </div>
+                  </Expandable>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="sticky bottom-0 mt-4 grid grid-cols-2 rounded-xl border border-white/10 bg-zinc-950/95 p-1">
+        {(["inventory", "equipped"] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => setView(v)}
+            className={cn(
+              "rounded-lg py-2 text-sm capitalize transition-colors",
+              view === v ? "bg-white text-black" : "text-white/70 hover:text-white",
+            )}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Skills ──
+
+/** The skills a path, a root or a learned technique leans on, which train faster. */
+function alignedSkills(ctx: PanelContext): Set<string> {
+  const definition = ctx.ruleset.definition;
+  const out = new Set<string>();
+  for (const row of rowsOf(ctx.ruleset.envelope, "traits")) {
+    const entry = catalogEntry(definition, row._catalog);
+    const skills = (entry as { grants?: { trained?: { skills?: string[] } } } | undefined)?.grants?.trained?.skills ?? [];
+    if (typeof row._catalog === "string" && row._catalog.startsWith("paths/")) skills.forEach((s) => out.add(s));
+  }
+  for (const row of rowsOf(ctx.ruleset.envelope, "techniques")) if (typeof row.skill === "string") out.add(row.skill);
+  return out;
+}
+
+function skillDescription(definition: RulesetDefinition, skillId: string): string | undefined {
+  return catalogEntries(definition, "skill_guide").find((e) => e.id === skillId.replace(/_/g, "-"))?.summary;
+}
+
+function SkillsTab({ ctx }: { ctx: PanelContext }) {
+  const { ruleset, evaluated, resolved } = ctx;
+  const definition = ruleset.definition;
+  const tiers = definition.resolution.proficiencyTiers;
+  const [query, setQuery] = useState("");
+  const aligned = useMemo(() => alignedSkills(ctx), [ctx]);
+  const affinity = resolved.tracks.find((t) => t.id === "path_affinity")?.value ?? 0;
+  const stamina = resolved.pools.find((p) => p.key === "stamina");
+
+  const train = async (skillId: string, label: string) => {
+    const cost = 8;
+    if (stamina && stamina.value < cost) {
+      toast.error(`Not enough Stamina to train (${cost} needed).`);
+      return;
+    }
+    const tier = evaluated.skillTiers[skillId] ?? tiers[0]!.id;
+    const tierIndex = tiers.findIndex((t) => t.id === tier);
+    const gain = Math.max(3, 8 + (aligned.has(skillId) ? 6 : 0) + Math.max(0, affinity) - tierIndex * 2);
+    const before = resolved.progress?.[skillId] ?? 0;
+    if (stamina) ctx.apply({ op: "spend", pool: "stamina", amount: cost });
+    const next = before + gain;
+    if (next >= 99 && tierIndex < tiers.length - 1) {
+      const nextTier = tiers[tierIndex + 1]!;
+      const envelope = ruleset.envelope!;
+      const build = envelope.build as { skills?: Record<string, string> };
+      await ruleset.onEnvelopeSave({ ...envelope, build: { ...envelope.build, skills: { ...build.skills, [skillId]: nextTier.id } } });
+      ctx.apply({ op: "practice", skill: skillId, to: 0 });
+      ctx.apply({ op: "track", track: "breakthrough", by: 5 });
+      toast.success(`${label} rose to ${nextTier.label}! +5 Breakthrough progress.`);
+    } else {
+      ctx.apply({ op: "practice", skill: skillId, to: Math.min(99, next) });
+      toast.success(`${label} practice +${gain}%`);
+    }
+    ctx.onAction?.(`I spend a while training my ${label}.`);
+  };
+
+  const groups = definition.sheet.abilities.map((ability) => ({
+    ability,
+    skills: (definition.sheet.skills ?? []).filter(
+      (skill) => skill.ability === ability.id && (!query.trim() || skill.label.toLowerCase().includes(query.trim().toLowerCase())),
+    ),
+  }));
+
+  return (
+    <div>
+      <SearchBox value={query} onChange={setQuery} placeholder="Search skills" />
+      <p className="mt-3 text-[0.78rem] leading-relaxed text-white/50">
+        Use puts the skill into your next action and rolls it. Train spends Stamina for practice; skills your path leans on and a
+        higher path affinity train faster. A full bar raises the rank.
+      </p>
+      {groups
+        .filter((group) => group.skills.length)
+        .map(({ ability, skills }) => (
+          <div key={ability.id}>
+            <SectionTitle>{ABILITY_NAMES[ability.id] ?? ability.label}</SectionTitle>
+            <div className="border-t border-white/[0.07]">
+              {skills.map((skill) => {
+                const tier = evaluated.skillTiers[skill.id] ?? tiers[0]!.id;
+                const tierLabel = tiers.find((t) => t.id === tier)?.label ?? tier;
+                const trained = tier !== tiers[0]!.id;
+                const mod = evaluated.skillMods[skill.id] ?? 0;
+                const practice = resolved.progress?.[skill.id] ?? 0;
+                return (
+                  <Expandable
+                    key={skill.id}
+                    title={
+                      <span className="flex items-center gap-2">
+                        <span className={trained ? "text-white/90" : "text-white/55"}>{skill.label}</span>
+                        {aligned.has(skill.id) && <Sparkles size={12} className="text-violet-300" />}
+                      </span>
+                    }
+                    detail={
+                      <span className="flex items-center gap-3">
+                        <span className="w-32 shrink-0">
+                          <Bar value={practice} max={99} color="#38bdf8" />
+                        </span>
+                        <span className="tabular-nums">
+                          {practice}% · {RANK_STEP_LABEL}
+                        </span>
+                      </span>
+                    }
+                    right={
+                      <span className="flex flex-col items-end">
+                        <span className="text-[0.65rem] tracking-wide text-white/45 uppercase">{tierLabel}</span>
+                        <span className="text-lg tabular-nums text-white">{signed(mod)}</span>
+                      </span>
+                    }
+                  >
+                    <p>{skillDescription(definition, skill.id) ?? `Checks with ${ABILITY_NAMES[ability.id] ?? ability.label}.`}</p>
+                    <p className="mt-1.5 text-[0.78rem] text-white/50">
+                      Check bonus {signed(mod)}: {ability.short ?? ability.label} {signed(evaluated.abilityMods[ability.id] ?? 0)}, rank{" "}
+                      {tierLabel}
+                      {mod - (evaluated.abilityMods[ability.id] ?? 0) !== 0
+                        ? ` and the rest ${signed(mod - (evaluated.abilityMods[ability.id] ?? 0))}`
+                        : ""}
+                      .
+                    </p>
+                    <div className="mt-3 flex justify-end gap-2">
+                      <ActionButton tone="ghost" disabled={ruleset.readOnly} onClick={() => void train(skill.id, skill.label)}>
+                        <span className="flex items-center gap-1.5">
+                          <Dumbbell size={13} /> Train
+                        </span>
+                      </ActionButton>
+                      {ctx.onAction && (
+                        <ActionButton
+                          onClick={() => ctx.onAction!(`Use ${skill.label} to `, { skill: skill.id, skillLabel: skill.label })}
+                        >
+                          Use
+                        </ActionButton>
+                      )}
+                    </div>
+                  </Expandable>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+    </div>
+  );
+}
+
+// ── Traits ──
+
+const TRAIT_GROUPS: Array<{ prefix: string; label: string }> = [
+  { prefix: "origins/", label: "Origin" },
+  { prefix: "roots/", label: "Spirit root" },
+  { prefix: "paths/", label: "Path" },
+  { prefix: "fates/", label: "Fate" },
+];
+
+function TraitsTab({ ctx }: { ctx: PanelContext }) {
+  const definition = ctx.ruleset.definition;
+  const rows = rowsOf(ctx.ruleset.envelope, "traits");
+  const grouped = TRAIT_GROUPS.map((group) => ({
+    ...group,
+    rows: rows.filter((row) => typeof row._catalog === "string" && row._catalog.startsWith(group.prefix)),
+  }));
+  const other = rows.filter((row) => !TRAIT_GROUPS.some((g) => typeof row._catalog === "string" && row._catalog.startsWith(g.prefix)));
+  const card = ctx.card.gameCard;
+
+  const renderRow = (row: Row, index: number) => {
+    const entry = catalogEntry(definition, row._catalog);
+    const chips = rulesetGrantChips(definition, entry);
+    return (
+      <Expandable
+        key={`${String(row.name)}-${index}`}
+        defaultOpen
+        title={String(row.name ?? "")}
+        detail={
+          chips.length ? (
+            <span className="flex flex-wrap gap-1.5">
+              {chips.map((c) => (
+                <Chip key={c.text} tone={c.tone}>
+                  {c.text}
+                </Chip>
+              ))}
+            </span>
+          ) : undefined
+        }
+      >
+        {entry?.summary && <p>{entry.summary}</p>}
+        {typeof row.notes === "string" && row.notes && row.notes !== entry?.summary && (
+          <p className="mt-1 text-[0.8rem] text-white/55">{row.notes}</p>
+        )}
+      </Expandable>
+    );
+  };
+
+  return (
+    <div>
+      {grouped
+        .filter((g) => g.rows.length)
+        .map((group) => (
+          <div key={group.prefix}>
+            <SectionTitle>{group.label}</SectionTitle>
+            <div className="border-t border-white/[0.07]">{group.rows.map(renderRow)}</div>
+          </div>
+        ))}
+      {other.length > 0 && (
+        <>
+          <SectionTitle>Other traits</SectionTitle>
+          <div className="border-t border-white/[0.07]">{other.map(renderRow)}</div>
+        </>
+      )}
+      {!rows.length && <p className="py-6 text-center text-sm text-white/40">No traits yet. Build the character from the full sheet.</p>}
+      {card && (card.strengths.length > 0 || card.weaknesses.length > 0) && (
+        <>
+          <SectionTitle>Story</SectionTitle>
+          <div className="space-y-1.5 text-sm">
+            {card.strengths.map((s) => (
+              <div key={`s-${s}`} className="text-emerald-200/85">
+                + {s}
+              </div>
+            ))}
+            {card.weaknesses.map((w) => (
+              <div key={`w-${w}`} className="text-rose-200/85">
+                − {w}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ── Abilities ──
+
+function techniqueOf(row: Row) {
+  return {
+    name: String(row.name ?? ""),
+    notes: typeof row.notes === "string" ? row.notes : "",
+    skill: typeof row.skill === "string" ? row.skill : "qi_control",
+    power: Number(row.power ?? 0),
+    qi: Number(row.qi ?? 0),
+    stamina: Number(row.stamina ?? 0),
+    realm: Number(row.realm ?? 0),
+    tier: typeof row.tier === "string" ? row.tier : "mortal",
+  };
+}
+
+function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
+  const { ruleset, resolved, evaluated } = ctx;
+  const definition = ruleset.definition;
+  const learned = rowsOf(ruleset.envelope, "techniques").map(techniqueOf);
+  const learnedNames = new Set(learned.map((t) => t.name.toLowerCase()));
+  const locked = rowsOf(ruleset.envelope, "discovered")
+    .map(techniqueOf)
+    .filter((t) => !learnedNames.has(t.name.toLowerCase()));
+  const realmIndex = evaluated.derived.realm_index ?? 0;
+  const realmField = definition.sheet.fields?.find((f) => f.id === "realm") as
+    | { values?: string[]; valueLabels?: Record<string, string> }
+    | undefined;
+  const realmName = (index: number) => {
+    const id = realmField?.values?.[index];
+    return id ? (realmField?.valueLabels?.[id] ?? id) : `Realm ${index}`;
+  };
+  const pool = (key: string) => resolved.pools.find((p) => p.key === key);
+  const skillLabel = (id: string) => definition.sheet.skills?.find((s) => s.id === id)?.label ?? id;
+  const [query, setQuery] = useState("");
+  const match = (t: { name: string }) => !query.trim() || t.name.toLowerCase().includes(query.trim().toLowerCase());
+
+  const use = (t: ReturnType<typeof techniqueOf>) => {
+    const qi = pool("qi");
+    const stamina = pool("stamina");
+    if (realmIndex < t.realm) {
+      toast.error(`${t.name} needs ${realmName(t.realm)}.`);
+      return;
+    }
+    if ((qi && qi.value < t.qi) || (stamina && stamina.value < t.stamina)) {
+      toast.error(`Not enough Qi or Stamina for ${t.name} (${t.qi} Qi, ${t.stamina} Stamina).`);
+      return;
+    }
+    if (t.qi && qi) ctx.apply({ op: "spend", pool: "qi", amount: t.qi });
+    if (t.stamina && stamina) ctx.apply({ op: "spend", pool: "stamina", amount: t.stamina });
+    ctx.onAction?.(`Use ${t.name} to `, { skill: t.skill, skillLabel: skillLabel(t.skill), source: t.name, bonus: t.power });
+  };
+
+  const learn = async (t: ReturnType<typeof techniqueOf>) => {
+    if (realmIndex < t.realm) return;
+    const envelope = ruleset.envelope!;
+    const lists = ((envelope.build as { lists?: Record<string, Row[]> }).lists ?? {}) as Record<string, Row[]>;
+    const discovered = rowsOf(envelope, "discovered");
+    const row = discovered.find((r) => String(r.name ?? "").toLowerCase() === t.name.toLowerCase());
+    if (!row) return;
+    await ruleset.onEnvelopeSave({
+      ...envelope,
+      build: {
+        ...envelope.build,
+        lists: { ...lists, techniques: [...rowsOf(envelope, "techniques"), row], discovered: discovered.filter((r) => r !== row) },
+      },
+    });
+    toast.success(`You learned ${t.name}.`);
+  };
+
+  const card = (t: ReturnType<typeof techniqueOf>, isLocked = false) => {
+    const realmOk = realmIndex >= t.realm;
+    const mod = (evaluated.skillMods[t.skill] ?? 0) + t.power;
+    return (
+      <Expandable
+        key={`${isLocked ? "l" : "k"}-${t.name}`}
+        accent={TIER_COLORS[t.tier]}
+        title={
+          <span className="flex items-center gap-2">
+            {isLocked && <Lock size={13} className="text-white/45" />}
+            <span className={isLocked ? "text-white/60" : undefined}>{t.name}</span>
+          </span>
+        }
+        detail={
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>
+              {skillLabel(t.skill)} check (<span className="text-emerald-300">{signed(mod)}</span>)
+            </span>
+            <span className="text-sky-300">{t.qi} Qi</span>
+            <span className="text-amber-300">{t.stamina} Stamina</span>
+            <span style={{ color: TIER_COLORS[t.tier] }} className="capitalize">
+              {t.tier}
+            </span>
+          </span>
+        }
+      >
+        {t.notes && <p>{t.notes}</p>}
+        <p className={cn("mt-1.5 text-[0.78rem]", realmOk ? "text-white/50" : "text-rose-300")}>
+          Requires {realmName(t.realm)}
+          {realmOk ? "" : ` (you are ${realmName(realmIndex)})`}. Adds {signed(t.power)} to the {skillLabel(t.skill)} check.
+        </p>
+        <div className="mt-3 flex justify-end">
+          {isLocked ? (
+            <ActionButton disabled={!realmOk || ruleset.readOnly} onClick={() => void learn(t)}>
+              {realmOk ? "Learn" : "Locked"}
+            </ActionButton>
+          ) : (
+            <ActionButton disabled={!realmOk || ruleset.readOnly} onClick={() => use(t)}>
+              <span className="flex items-center gap-1.5">
+                <Swords size={13} /> Use
+              </span>
+            </ActionButton>
+          )}
+        </div>
+      </Expandable>
+    );
+  };
+
+  return (
+    <div>
+      <SearchBox value={query} onChange={setQuery} placeholder="Search abilities" />
+      <SectionTitle>Learned</SectionTitle>
+      <div className="border-t border-white/[0.07]">
+        {learned.filter(match).map((t) => card(t))}
+        {!learned.length && <p className="py-4 text-sm text-white/40">No techniques yet.</p>}
+      </div>
+      <SectionTitle>Locked</SectionTitle>
+      <p className="mb-2 text-[0.78rem] text-white/50">
+        Techniques you have found: manuals, masters, inheritances. Learn one once your realm is high enough.
+      </p>
+      <div className="border-t border-white/[0.07]">
+        {locked.filter(match).map((t) => card(t, true))}
+        {!locked.length && <p className="py-4 text-sm text-white/40">Nothing discovered yet.</p>}
+      </div>
+    </div>
+  );
+}

@@ -27,6 +27,10 @@ export interface QuestEntry {
   objectives: string[];
   discoveredAt: string;
   completedAt?: string;
+  /** Fork voyage-ui: who gave the quest, where it is done, what it pays. */
+  giver?: string;
+  location?: string;
+  reward?: string;
 }
 
 export interface Journal {
@@ -162,6 +166,9 @@ export function upsertQuest(
             status: quest.status,
             description: quest.description || q.description,
             objectives: quest.objectives.length > 0 ? quest.objectives : q.objectives,
+            giver: quest.giver || q.giver,
+            location: quest.location || q.location,
+            reward: quest.reward || q.reward,
             completedAt: quest.status === "completed" ? new Date().toISOString() : q.completedAt,
           }
         : q,

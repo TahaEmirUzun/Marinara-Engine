@@ -292,6 +292,9 @@ import {
   normalizeCharacterLookupName,
   partyHealthWidgetUpdates,
   readRulesetSheetEnvelope,
+  readRulesetLive,
+  applyRulesetSheetOp,
+  evaluateRulesetSheet,
   rulesetHealthWords,
   rulesetSheetBuildsByName,
   rulesetSheetHealth,
@@ -308,6 +311,7 @@ import { GameInput } from "./GameInput";
 import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
+import { VoyageRulesetPanel, voyageGuessCheck, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
 import { GameProgressClocks } from "./GameProgressClocks";
@@ -3103,6 +3107,13 @@ function GameSurfaceComponent({
   const [voyageCharacterId, setVoyageCharacterId] = useState<string | null>(null);
   const [voyageJournalOpen, setVoyageJournalOpen] = useState(false);
   const [voyageInsert, setVoyageInsert] = useState<{ token: number; text: string } | null>(null);
+  // Fork voyage-ui: the check the player's next action makes (a skill, a technique, an item), rolled on send.
+  const [voyageCheck, setVoyageCheck] = useState<VoyageCheckPick | null>(null);
+  const rulesetSheetForRef = useRef<((id: string | null | undefined) => GameCharacterSheetRuleset | undefined) | null>(null);
+  const handleVoyageAction = useCallback((text: string, check?: VoyageCheckPick) => {
+    setVoyageInsert({ token: Date.now(), text });
+    if (check) setVoyageCheck(check);
+  }, []);
   // The Gallery drawer in an open Chat Settings window counts as an open game panel.
   const chatSettingsOpen = useFloatingWindowStore((state) => state.open[CHAT_SETTINGS_WINDOW_ID] === true);
   const galleryDrawerExpanded = useUIStore((state) => state.chatSettingsExpandedSections["game-gallery"] === true);
@@ -8397,6 +8408,7 @@ function GameSurfaceComponent({
         time?: { day: number; hour: number; minute: number } | null;
         inventory?: GameInventoryStack[];
         xp?: { name: string; xp: number; level: number } | null;
+        technique?: string | null;
       }>("/game/voyage-keeper", {
         chatId,
         messageId: message.id,
@@ -8436,7 +8448,31 @@ function GameSurfaceComponent({
             description: result.quest.objective ? `Objective: ${result.quest.objective}` : undefined,
           });
         }
-        if (result.xp)
+        if (result.technique) {
+          toast.success(`Technique discovered: ${result.technique}`, {
+            description: "Character → Abilities → Locked. Learn it when your realm allows.",
+          });
+          void queryClient.invalidateQueries({ queryKey: chatKeys.detail(chatId) });
+        }
+        if (result.xp && result.xp.level === 0) {
+          // Fork voyage-ui: a ruleset game turns story progress into breakthrough progress.
+          const sheet = rulesetSheetForRef.current?.(player?.id ?? null);
+          if (sheet?.status === "ok" && sheet.envelope) {
+            const amount = Math.max(1, Math.round(result.xp.xp / 2));
+            const applied = applyRulesetSheetOp(
+              sheet.definition,
+              sheet.envelope.build,
+              sheet.live,
+              { op: "track", track: "breakthrough", by: amount },
+              undefined,
+              sheet.items,
+            );
+            if (applied.ok) {
+              sheet.onLiveChange(applied.live);
+              toast.success(`+${amount} Breakthrough progress`, { description: result.xp.name });
+            }
+          }
+        } else if (result.xp)
           toast.success(`+${result.xp.xp} XP`, { description: `${result.xp.name} · Level ${result.xp.level}` });
         if (result.time) {
           const snapshot = useGameStateStore.getState().current;
@@ -11561,78 +11597,13 @@ function GameSurfaceComponent({
   }, [partyMembers, partyCards, findStoredGameCard]);
   const voyageObjective = useMemo(() => {
     const journal = chatMeta.gameJournal as
-      { quests?: Array<{ name?: string; status?: string; objectives?: string[] }> } | undefined;
+      { quests?: Array<{ name?: string; status?: string; objectives?: string[]; tracked?: boolean }> } | undefined;
     const active = (journal?.quests ?? []).filter((quest) => quest.status === "active");
-    const quest = active[active.length - 1];
+    const quest = active.find((entry) => entry.tracked) ?? active[active.length - 1];
     if (!quest) return null;
     const open = (quest.objectives ?? []).find((objective) => !String(objective).startsWith("[Done]"));
     return { name: quest.name ?? "", objective: open ?? quest.name ?? null };
   }, [chatMeta.gameJournal]);
-  const voyageShortcuts = useMemo(() => {
-    const progression = voyagePlayerCard?.progression;
-    const learned = progression ? marinaraSkills(progression).filter((view) => view.learned) : [];
-    const abilities: VoyageShortcutEntry[] = learned
-      .filter((view) => view.skill.kind === "active")
-      .map((view) => ({
-        key: view.skill.id,
-        label: view.skill.label,
-        detail: view.skill.summary,
-        insert: `I use ${view.skill.label} `,
-      }));
-    const skills: VoyageShortcutEntry[] = [
-      ...(progression
-        ? [
-            {
-              key: "class",
-              label: `${marinaraClass(progression.activeClass)?.label ?? "Class"} arts`,
-              detail: `Class level ${progression.classLevels?.[progression.activeClass] ?? 1}`,
-              insert: `Using my ${marinaraClass(progression.activeClass)?.label ?? "martial"} training, I `,
-            },
-          ]
-        : []),
-      ...learned
-        .filter((view) => view.skill.kind === "passive")
-        .map((view) => ({
-          key: view.skill.id,
-          label: view.skill.label,
-          detail: view.skill.summary,
-          insert: `Relying on my ${view.skill.label}, I `,
-        })),
-      ...(voyagePlayerCard?.card.gameCard?.abilities ?? []).map((ability) => ({
-        key: `card:${ability}`,
-        label: ability,
-        insert: `Using ${ability}, I `,
-      })),
-    ];
-    const items: VoyageShortcutEntry[] = inventoryItems
-      .filter((stack) => !stack.holder)
-      .map((stack) => {
-        const label = stack.nickname || stack.name;
-        return {
-          key: stack.id,
-          label,
-          detail: stack.quantity > 1 ? `x${stack.quantity}` : stack.equipped ? "Equipped" : undefined,
-          insert: `I use my ${label} `,
-        };
-      });
-    return { abilities, skills, items };
-  }, [voyagePlayerCard, inventoryItems]);
-  const voyageActionBar = (
-    <VoyageActionBar
-      objective={voyageObjective?.objective ?? null}
-      questName={voyageObjective?.name ?? null}
-      abilities={voyageShortcuts.abilities}
-      skills={voyageShortcuts.skills}
-      items={voyageShortcuts.items}
-      onInsert={(text) => setVoyageInsert({ token: Date.now(), text })}
-      busy={voyageKeeperBusy}
-      onOpenQuest={() => {
-        setVoyageCharacterId(null);
-        setVoyageMapOpen(false);
-        setVoyageJournalOpen(true);
-      }}
-    />
-  );
 
   const handleSaveRulesetSheet = useCallback(
     async (cardTitle: string, envelope: RulesetSheetEnvelope) => {
@@ -11749,10 +11720,11 @@ function GameSurfaceComponent({
     [activeChatId, localizeUi, sendInventory],
   );
 
-  const characterSheetRuleset = useMemo<GameCharacterSheetRuleset | undefined>(() => {
+  // Fork voyage-ui: the same sheet for the modal and for the Voyage Character panel, by party id.
+  const rulesetSheetFor = useCallback((sheetCharId: string | null | undefined): GameCharacterSheetRuleset | undefined => {
     if (gameRuleset.status === "none" || gameRuleset.status === "loading") return undefined;
     if (gameRuleset.status === "unavailable") return { status: "unavailable" };
-    const cardTitle = characterSheetCharId ? partyCards[characterSheetCharId]?.title : undefined;
+    const cardTitle = sheetCharId ? partyCards[sheetCharId]?.title : undefined;
     if (!cardTitle) return undefined;
     const { cards, index } = findStoredGameCard(cardTitle);
     // A stored sheet this version cannot read is kept as it is. Showing the ruleset's defaults in
@@ -11829,7 +11801,6 @@ function GameSurfaceComponent({
   }, [
     activeChatId,
     combatUiActive,
-    characterSheetCharId,
     findStoredGameCard,
     gameRuleset,
     gameSnapshot?.rulesetLive,
@@ -11841,6 +11812,131 @@ function GameSurfaceComponent({
     inventoryPlayerName,
     partyCards,
   ]);
+  const characterSheetRuleset = useMemo(() => rulesetSheetFor(characterSheetCharId), [rulesetSheetFor, characterSheetCharId]);
+  rulesetSheetForRef.current = rulesetSheetFor;
+  const voyageRuleset = useMemo(() => rulesetSheetFor(voyageCharacterId), [rulesetSheetFor, voyageCharacterId]);
+  const voyagePlayerRuleset = useMemo(() => {
+    const player = partyMembers.find((member) => member.id.startsWith("persona:"));
+    const sheet = rulesetSheetFor(player?.id ?? partyMembers[0]?.id);
+    return sheet?.status === "ok" ? sheet : null;
+  }, [partyMembers, rulesetSheetFor]);
+  const voyageShortcuts = useMemo(() => {
+    // Fork voyage-ui: a ruleset game offers its own sheet: skills with their check bonus, learned
+    // techniques with theirs, and the bag. Picking one also picks the check the action rolls.
+    if (voyagePlayerRuleset?.envelope) {
+      const definition = voyagePlayerRuleset.definition;
+      const build = voyagePlayerRuleset.envelope.build;
+      const resolvedLive = readRulesetLive(definition, build, voyagePlayerRuleset.live, voyagePlayerRuleset.items);
+      const evaluated = evaluateRulesetSheet(definition, build, {
+        ...resolvedLive,
+        ...(voyagePlayerRuleset.items ? { items: voyagePlayerRuleset.items } : {}),
+      });
+      const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+      const skillDefs = definition.sheet.skills ?? [];
+      const skillLabel = (id: string) => skillDefs.find((skill) => skill.id === id)?.label ?? id;
+      const techniqueRows = ((build as { lists?: Record<string, unknown> }).lists?.techniques ?? []) as Array<
+        Record<string, unknown>
+      >;
+      const abilities: VoyageShortcutEntry[] = techniqueRows.map((row, index) => {
+        const name = String(row.name ?? "Technique");
+        const skill = typeof row.skill === "string" ? row.skill : "qi_control";
+        const power = Number(row.power ?? 0);
+        return {
+          key: `tech:${index}:${name}`,
+          label: `${name} (${sign((evaluated.skillMods[skill] ?? 0) + power)})`,
+          detail: `${Number(row.qi ?? 0)} Qi · ${Number(row.stamina ?? 0)} Stamina`,
+          insert: `Use ${name} to `,
+          check: { skill, skillLabel: skillLabel(skill), source: name, bonus: power },
+        };
+      });
+      const tiers = definition.resolution.proficiencyTiers;
+      const skills: VoyageShortcutEntry[] = skillDefs
+        .map((skill) => ({ skill, mod: evaluated.skillMods[skill.id] ?? 0, tier: evaluated.skillTiers[skill.id] }))
+        .sort((a, b) => b.mod - a.mod)
+        .map(({ skill, mod, tier }) => ({
+          key: skill.id,
+          label: `${skill.label} (${sign(mod)})`,
+          detail: tiers.find((entry) => entry.id === tier)?.label,
+          insert: `Use ${skill.label} to `,
+          check: { skill: skill.id, skillLabel: skill.label },
+        }));
+      const items: VoyageShortcutEntry[] = inventoryItems
+        .filter((stack) => !stack.holder)
+        .map((stack) => {
+          const label = stack.nickname || stack.name;
+          return {
+            key: stack.id,
+            label,
+            detail: stack.quantity > 1 ? `x${stack.quantity}` : stack.equipped ? "Equipped" : undefined,
+            insert: `I use my ${label} to `,
+          };
+        });
+      return { abilities, skills, items };
+    }
+    const progression = voyagePlayerCard?.progression;
+    const learned = progression ? marinaraSkills(progression).filter((view) => view.learned) : [];
+    const abilities: VoyageShortcutEntry[] = learned
+      .filter((view) => view.skill.kind === "active")
+      .map((view) => ({
+        key: view.skill.id,
+        label: view.skill.label,
+        detail: view.skill.summary,
+        insert: `I use ${view.skill.label} `,
+      }));
+    const skills: VoyageShortcutEntry[] = [
+      ...(progression
+        ? [
+            {
+              key: "class",
+              label: `${marinaraClass(progression.activeClass)?.label ?? "Class"} arts`,
+              detail: `Class level ${progression.classLevels?.[progression.activeClass] ?? 1}`,
+              insert: `Using my ${marinaraClass(progression.activeClass)?.label ?? "martial"} training, I `,
+            },
+          ]
+        : []),
+      ...learned
+        .filter((view) => view.skill.kind === "passive")
+        .map((view) => ({
+          key: view.skill.id,
+          label: view.skill.label,
+          detail: view.skill.summary,
+          insert: `Relying on my ${view.skill.label}, I `,
+        })),
+      ...(voyagePlayerCard?.card.gameCard?.abilities ?? []).map((ability) => ({
+        key: `card:${ability}`,
+        label: ability,
+        insert: `Using ${ability}, I `,
+      })),
+    ];
+    const items: VoyageShortcutEntry[] = inventoryItems
+      .filter((stack) => !stack.holder)
+      .map((stack) => {
+        const label = stack.nickname || stack.name;
+        return {
+          key: stack.id,
+          label,
+          detail: stack.quantity > 1 ? `x${stack.quantity}` : stack.equipped ? "Equipped" : undefined,
+          insert: `I use my ${label} `,
+        };
+      });
+    return { abilities, skills, items };
+  }, [voyagePlayerCard, voyagePlayerRuleset, inventoryItems]);
+  const voyageActionBar = (
+    <VoyageActionBar
+      objective={voyageObjective?.objective ?? null}
+      questName={voyageObjective?.name ?? null}
+      abilities={voyageShortcuts.abilities}
+      skills={voyageShortcuts.skills}
+      items={voyageShortcuts.items}
+      onInsert={(text, check) => handleVoyageAction(text, check)}
+      busy={voyageKeeperBusy}
+      onOpenQuest={() => {
+        setVoyageCharacterId(null);
+        setVoyageMapOpen(false);
+        setVoyageJournalOpen(true);
+      }}
+    />
+  );
 
   // Keep the last settled transcript visible until generation and its scene/agent
   // pipeline are finished. Query refreshes may expose the durable assistant row
@@ -12320,6 +12416,76 @@ function GameSurfaceComponent({
       sessionInteractive,
       updateMessage,
       localizeUi,
+    ],
+  );
+
+  // Fork voyage-ui: Voyage-style checks in a ruleset game. The action's skill is picked by the player
+  // (a Skill, a technique, an item) or read off the action's words; the Engine rolls it on the
+  // ruleset's dice before the turn goes out, the band is shown on the dice card, and the Game Master
+  // is told to narrate that band. Practice is added to the skill the way Voyage gives skill XP.
+  const [voyageCheckMode, setVoyageCheckMode] = useState<"auto" | "off">("auto");
+  const [voyageCheckDifficulty, setVoyageCheckDifficulty] = useState<string>("Normal");
+  const handleSendWithVoyageCheck = useCallback(
+    async (
+      message: string,
+      attachments?: Array<{ type: string; data: string }>,
+      options?: { commitPendingMove?: boolean; pendingSpatialTransition?: PendingSpatialTransition },
+    ) => {
+      const definition = gameRuleset.status === "ok" ? gameRuleset.definition : null;
+      const picked = voyageCheck;
+      setVoyageCheck(null);
+      if (!definition || !activeChatId || (!picked && voyageCheckMode === "off") || /\[(skill_check|dice)\b/i.test(message)) {
+        return handleSendGameTurn(message, attachments, options);
+      }
+      const skills = definition.sheet.skills ?? [];
+      const check = picked ?? voyageGuessCheck(message, skills);
+      if (!check) return handleSendGameTurn(message, attachments, options);
+      const ladder = definition.resolution.difficultyLadder ?? [];
+      const baseIndex = Math.max(
+        0,
+        ladder.findIndex((step) => step.label.toLowerCase() === voyageCheckDifficulty.toLowerCase()),
+      );
+      // A technique's power makes the same task easier: a step down for every three points.
+      const stepIndex = Math.max(0, baseIndex - Math.floor((check.bonus ?? 0) / 3));
+      const difficulty = ladder[stepIndex]?.label ?? voyageCheckDifficulty;
+      let outcomeLine = "";
+      try {
+        const { result } = await skillCheck.mutateAsync({ chatId: activeChatId, skill: check.skillLabel, difficulty });
+        setPendingSkillChecks((pending) => [...pending, result]);
+        const band = result.outcome ?? (result.success ? "Success" : "Failure");
+        const bandText = definition.resolution.outcomes?.tiers.find((tier) => tier.label === band)?.text;
+        outcomeLine = `\n\n[Check already rolled: ${check.source ? `${check.source} (${check.skillLabel})` : check.skillLabel} against ${difficulty}. Outcome: ${band}.${bandText ? ` ${bandText}` : ""} Narrate exactly this outcome; do not roll again.]`;
+        // Skill practice by band, the way Voyage pays skill XP on every use.
+        const gain = /critical success/i.test(band) ? 12 : /great/i.test(band) ? 9 : result.success ? 6 : 3;
+        const player = partyMembers.find((member) => member.id.startsWith("persona:"));
+        const sheet = rulesetSheetFor(player?.id ?? partyMembers[0]?.id);
+        if (sheet?.status === "ok" && sheet.envelope && skills.some((skill) => skill.id === check.skill)) {
+          const before = readRulesetLive(definition, sheet.envelope.build, sheet.live, sheet.items).progress?.[check.skill] ?? 0;
+          const applied = applyRulesetSheetOp(
+            definition,
+            sheet.envelope.build,
+            sheet.live,
+            { op: "practice", skill: check.skill, to: Math.min(99, before + gain) },
+            undefined,
+            sheet.items,
+          );
+          if (applied.ok) sheet.onLiveChange(applied.live);
+        }
+      } catch (error) {
+        console.warn("[voyage-check] Could not roll the action's check", error);
+      }
+      return handleSendGameTurn(`${message}${outcomeLine}`, attachments, options);
+    },
+    [
+      activeChatId,
+      gameRuleset,
+      handleSendGameTurn,
+      partyMembers,
+      rulesetSheetFor,
+      skillCheck,
+      voyageCheck,
+      voyageCheckDifficulty,
+      voyageCheckMode,
     ],
   );
 
@@ -14518,6 +14684,28 @@ function GameSurfaceComponent({
                           const card = partyCards[voyageCharacterId]!;
                           const stored = findStoredGameCard(card.title);
                           const holder = voyageCharacterId.startsWith("persona:") ? undefined : card.title;
+                          if (voyageRuleset?.status === "ok") {
+                            return (
+                              <VoyageRulesetPanel
+                                key={voyageCharacterId}
+                                card={card}
+                                ruleset={voyageRuleset}
+                                stacks={inventoryItems.filter(
+                                  (stack) => gameInventoryBagKey(stack.holder) === gameInventoryBagKey(holder),
+                                )}
+                                itemBook={inventoryItemBook ?? undefined}
+                                onWear={handleWearInventoryStack}
+                                onUseItem={handleUseInventoryStack}
+                                onSetQuantity={handleSetInventoryStackQuantity}
+                                onAction={handleVoyageAction}
+                                onEditSheet={() => {
+                                  const id = voyageCharacterId;
+                                  setVoyageCharacterId(null);
+                                  useGameModeStore.getState().openCharacterSheet(id);
+                                }}
+                              />
+                            );
+                          }
                           return (
                             <VoyageCharacterPanel
                               key={voyageCharacterId}
@@ -15222,9 +15410,51 @@ function GameSurfaceComponent({
                           activeExperienceChrome?.providesPlayerInput ? undefined : (
                             <>
                               {voyageLayout && voyageActionBar}
+                              {gameRuleset.status === "ok" && (
+                                <div className="mb-1.5 flex flex-wrap items-center gap-1.5 px-1 text-[0.72rem] text-white/70">
+                                  <span className="text-white/45">Check</span>
+                                  <select
+                                    value={voyageCheck ? `pick:${voyageCheck.skill}` : voyageCheckMode}
+                                    onChange={(event) => {
+                                      const value = event.target.value;
+                                      if (value === "auto" || value === "off") {
+                                        setVoyageCheck(null);
+                                        setVoyageCheckMode(value);
+                                        return;
+                                      }
+                                      const skill = gameRuleset.definition.sheet.skills?.find(
+                                        (entry) => `pick:${entry.id}` === value,
+                                      );
+                                      if (skill) setVoyageCheck({ skill: skill.id, skillLabel: skill.label });
+                                    }}
+                                    className="rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-white/85 outline-none"
+                                  >
+                                    <option value="auto">Auto (from your words)</option>
+                                    <option value="off">No roll</option>
+                                    {(gameRuleset.definition.sheet.skills ?? []).map((skill) => (
+                                      <option key={skill.id} value={`pick:${skill.id}`}>
+                                        {voyageCheck?.skill === skill.id && voyageCheck.source
+                                          ? `${voyageCheck.source} (${skill.label})`
+                                          : skill.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <select
+                                    value={voyageCheckDifficulty}
+                                    onChange={(event) => setVoyageCheckDifficulty(event.target.value)}
+                                    className="rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-white/85 outline-none"
+                                  >
+                                    {(gameRuleset.definition.resolution.difficultyLadder ?? []).map((step) => (
+                                      <option key={step.label} value={step.label}>
+                                        {step.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              )}
                               <GameInput
                                 insertRequest={voyageInsert}
-                                onSend={handleSendGameTurn}
+                                onSend={handleSendWithVoyageCheck}
                                 onRollDice={handleRollDice}
                                 hasPartyMembers={partyMembers.length > 0}
                                 pendingMoveLabel={pendingMapMove?.label ?? null}

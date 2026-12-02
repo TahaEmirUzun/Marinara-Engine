@@ -848,6 +848,34 @@ export function RulesetSheetBuilder({
                       </button>
                     </div>
                   </div>
+                  {(() => {
+                    // Fork voyage-ui: what the pick gives, always in view, as Voyage's green and red tags.
+                    const grants = (entry as { grants?: Record<string, unknown> }).grants as
+                      | { abilities?: { add?: Record<string, number> }; trained?: { skills?: string[] } }
+                      | undefined;
+                    const tags: Array<{ text: string; good: boolean }> = [];
+                    for (const [ability, amount] of Object.entries(grants?.abilities?.add ?? {})) {
+                      const short = definition.sheet.abilities.find((a) => a.id === ability)?.short ?? ability.toUpperCase();
+                      tags.push({ text: `${short} ${amount >= 0 ? "+" : ""}${amount}`, good: amount >= 0 });
+                    }
+                    for (const skill of grants?.trained?.skills ?? []) {
+                      const label = definition.sheet.skills?.find((sk) => sk.id === skill)?.label ?? skill;
+                      tags.push({ text: `${label} +`, good: true });
+                    }
+                    if (!tags.length) return null;
+                    return (
+                      <div className="flex flex-wrap gap-1">
+                        {tags.map((tag) => (
+                          <span
+                            key={tag.text}
+                            className={`rounded-full px-1.5 py-0.5 text-[0.625rem] ${tag.good ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/15 text-rose-300"}`}
+                          >
+                            {tag.text}
+                          </span>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   {reason && <p className="text-[0.6875rem] text-[var(--muted-foreground)]">{t(reasonKey[reason])}</p>}
                   {takenAt && (
                     <p className="text-[0.6875rem] text-[var(--muted-foreground)]">
