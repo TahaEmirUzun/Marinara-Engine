@@ -33,6 +33,26 @@ export interface KeeperReport {
 
 const MAX_ITEMS = 6;
 
+// A small model copies an empty answer template back as it is (laptop test 2026-12-02: every turn came
+// back empty), so the keeper is shown worked turns instead, one of them with nothing to report.
+const KEEPER_EXAMPLES = [
+  "EXAMPLE",
+  "PLAYER ACTION: I buy a healing pill from the merchant and drink the wine he offers, then walk to the inn.",
+  "NARRATOR REPLY: The merchant hands you a Healing Pill for 20 coins. You down the wine. Soon you push open the door of the Drunken Crane Inn, where a bandit leaps at you with a knife!",
+  'ANSWER: {"items_gained":[{"name":"Healing Pill","count":1}],"items_lost":[{"name":"Coins","count":20}],"quest":null,"objective_done":false,"arrived_at":"Drunken Crane Inn","fight_started":true,"minutes_passed":30}',
+  "",
+  "EXAMPLE",
+  "PLAYER ACTION: I search the shrine for the lost scroll the elder asked for.",
+  "NARRATOR REPLY: Behind the altar you find the Lost Scroll, sealed with wax. You tuck it away and start back toward the village.",
+  "(Quest listed: Find the Lost Scroll: Search the old shrine)",
+  'ANSWER: {"items_gained":[{"name":"Lost Scroll","count":1}],"items_lost":[],"quest":{"name":"Find the Lost Scroll","objective":"Bring the scroll back to the elder","status":"progress"},"objective_done":true,"arrived_at":null,"fight_started":false,"minutes_passed":20}',
+  "",
+  "EXAMPLE",
+  "PLAYER ACTION: I look around the courtyard and ask the guard about the weather.",
+  'NARRATOR REPLY: The guard shrugs. "Rain by nightfall," he says, glancing at the grey sky over the courtyard.',
+  'ANSWER: {"items_gained":[],"items_lost":[],"quest":null,"objective_done":false,"arrived_at":null,"fight_started":false,"minutes_passed":5}',
+].join("\n");
+
 export function buildKeeperMessages(ctx: KeeperContext): Array<{ role: "system" | "user"; content: string }> {
   const bag = ctx.inventory.length
     ? ctx.inventory.map((item) => `${item.name} x${item.quantity}`).join(", ")
@@ -49,12 +69,14 @@ export function buildKeeperMessages(ctx: KeeperContext): Array<{ role: "system" 
     "- items_gained: things the player character clearly received, found, bought, looted, picked up or was given in this turn. This includes something the PLAYER ACTION takes or picks up, unless the reply says it failed. Short names (Jade Token, not the jade token my opponent dropped). Never items only mentioned, offered or imagined.",
     "- items_lost: things from the player's bag that were clearly used up, eaten, drunk, given away, sold, broken or lost in this turn. Use the bag's exact names.",
     "- Money counts as an item named exactly like the money item in the bag (for example Coins).",
-    '- quest: when an NPC gives the player a task or the player accepts one, status "new" with a short name (2-5 words) and the next concrete objective (an imperative under 12 words, such as "Find the hidden blade in Mistveil Forest"). When the player clearly advances a listed quest, status "progress" with the next objective. When a listed quest is finished, status "completed". Otherwise null.',
+    '- quest: when an NPC gives the player a task or the player accepts one, status "new" with a short name (2-5 words) and the next concrete objective (an imperative under 12 words, such as "Find the hidden blade in Mistveil Forest"). When the player clearly advances a listed quest, status "progress" with the next objective. Only when the quest\'s whole goal is done (the item handed over, the foe beaten, the person found) status "completed"; finding the item is only "progress". Otherwise null.',
     "- objective_done: true only if the current objective of a listed quest was clearly finished in this turn.",
     "- arrived_at: the exact name of a place from the PLACES list that the player character clearly arrived at in this turn, otherwise null. Never a place only mentioned or planned.",
     "- fight_started: true only if a real fight broke out in this turn (someone attacked, or the player attacked) and it is not over by the end of the reply. A threat, a challenge or a spar only talked about is false.",
     "- minutes_passed: how much in-world time this turn took, in minutes (a short talk 5, a lesson 60, a journey 120, a night's sleep 480).",
     "When unsure, leave it out. Reply with the JSON object only.",
+    "",
+    KEEPER_EXAMPLES,
   ].join("\n");
   const user = [
     `PLAYER: ${ctx.playerName}`,
@@ -67,7 +89,7 @@ export function buildKeeperMessages(ctx: KeeperContext): Array<{ role: "system" 
     "",
     `NARRATOR REPLY:\n${clip(ctx.narration, 5000)}`,
     "",
-    'Answer with: {"items_gained":[{"name":"","count":1}],"items_lost":[{"name":"","count":1}],"quest":null,"objective_done":false,"arrived_at":null,"fight_started":false,"minutes_passed":10}',
+    "Now give the ANSWER for this turn, as one JSON object with the same keys.",
   ].join("\n");
   return [
     { role: "system", content: system },
