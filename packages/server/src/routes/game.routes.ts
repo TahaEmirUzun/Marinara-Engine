@@ -125,10 +125,17 @@ import {
 } from "@marinara-engine/shared";
 import { resolveCombatWeather } from "../services/game/weather.service.js";
 import { resolveGameConnection, type GameChatModel } from "../services/game/connection.service.js";
+import {
+  advanceGameTime,
+  buildKeeperMessages,
+  keeperQuestId,
+  readKeeperReport,
+  type KeeperContext,
+} from "../services/game/voyage-keeper.js";
 import { findRulesetCreature, type RulesetCatalogEntriesById } from "@marinara-engine/shared";
 import { loadRulesetCatalogEntries } from "../services/game/ruleset-catalog.service.js";
 import { gameDataEditRequestSchema, type GameDataEditIssue } from "@marinara-engine/shared";
-import { normalizeGameInventoryStacks } from "@marinara-engine/shared";
+import { applyGameInventoryOps, normalizeGameInventoryStacks, stripGmTags } from "@marinara-engine/shared";
 import {
   createMarinaraJoinerProgression,
   marinaraTemperamentForSister,
@@ -9965,6 +9972,188 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       input.chatId,
     );
     return { upgraded: done.upgraded, ...(readFailed ? { temperamentReadFailed: true } : {}) };
+  });
+
+  // ── POST /game/voyage-keeper ── (fork voyage-ui)
+  // After a Game Master turn, one short request reports what plainly happened (items, quest, arrival,
+  // time) and the Engine applies what fits. The client sends the map's place names, which only it reads.
+  app.post("/voyage-keeper", async (req, reply) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const chatId = typeof body.chatId === "string" ? body.chatId : "";
+    const messageId = typeof body.messageId === "string" ? body.messageId : "";
+    if (!chatId || !messageId) return reply.code(400).send({ error: "chatId and messageId are required" });
+    const location = typeof body.location === "string" && body.location.trim() ? body.location.trim() : null;
+    const places = Array.isArray(body.places)
+      ? body.places.filter((p): p is string => typeof p === "string" && !!p.trim()).slice(0, 120)
+      : [];
+    const chats = createChatsStorage(app.db);
+    const connections = createConnectionsStorage(app.db);
+    const chat = await chats.getById(chatId);
+    if (!chat) return reply.code(404).send({ error: "Chat not found" });
+    const meta = parseMeta(chat.metadata);
+    if (meta.voyageKeeperLastMessageId === messageId) return { skipped: "already-kept" };
+    const messages = await chats.listMessages(chatId);
+    const index = messages.findIndex((m) => m.id === messageId);
+    const assistant = index >= 0 ? messages[index] : null;
+    if (!assistant || (assistant.role !== "assistant" && assistant.role !== "narrator"))
+      return reply.code(404).send({ error: "Message not found" });
+    let playerAction = "";
+    for (let i = index - 1; i >= 0; i--) {
+      if (messages[i]!.role === "user") {
+        playerAction = String(messages[i]!.content ?? "");
+        break;
+      }
+    }
+    const narrationRaw = String(assistant.content ?? "");
+    // A reply that already wrote its own inventory commands keeps them: nothing is counted twice.
+    const gmWroteItems = /\[inventory\s*:/i.test(narrationRaw);
+    const narration = stripGmTags(narrationRaw);
+    const stacks = normalizeGameInventoryStacks(meta.gameInventory);
+    const journal = (meta.gameJournal ?? {}) as { quests?: Array<Record<string, unknown>> };
+    const quests = (Array.isArray(journal.quests) ? journal.quests : [])
+      .filter((q) => q.status === "active")
+      .map((q) => ({
+        name: String(q.name ?? ""),
+        objectives: (Array.isArray(q.objectives) ? q.objectives : [])
+          .map(String)
+          .filter((o) => !o.startsWith("[Done]"))
+          .slice(0, 3),
+      }));
+    const playerName =
+      typeof body.playerName === "string" && body.playerName.trim() ? body.playerName.trim() : "the player";
+    const ctx: KeeperContext = {
+      playerName,
+      playerAction,
+      narration,
+      inventory: stacks.filter((s) => !s.holder).map((s) => ({ name: s.nickname || s.name, quantity: s.quantity })),
+      quests,
+      location,
+      places,
+    };
+    const { conn, baseUrl, defaultGenerationParameters } = await resolveConnection(
+      connections,
+      (meta.gameSceneConnectionId as string) || null,
+      chat,
+    );
+    const provider = await createGameMainProvider(connections, conn, baseUrl);
+    const options = gameGenOptions(
+      conn.model ?? "",
+      {
+        stream: false,
+        temperature: 0.2,
+        maxTokens: 400,
+        responseFormat: { type: "json_object" },
+        signal: createResponseAbortSignal(reply, 90_000, "Voyage keeper"),
+      },
+      defaultGenerationParameters,
+      conn.provider,
+    );
+    let report;
+    try {
+      const result = await runGameChatComplete(
+        provider,
+        buildKeeperMessages(ctx) as ChatMessage[],
+        options,
+        "Voyage keeper",
+      );
+      const content = extractLeadingThinkingBlocks(
+        result.content || "",
+        defaultGenerationParameters?.customThinkingTags,
+      ).content;
+      report = readKeeperReport(parseJSON(content), ctx);
+    } catch (error) {
+      logger.warn(error, "[game/voyage-keeper] The keeper could not read turn %s", messageId);
+      await chats.patchMetadata(chatId, { voyageKeeperLastMessageId: messageId }, { touchUpdatedAt: false });
+      return { skipped: "unreadable" };
+    }
+    if (gmWroteItems) {
+      report.gained = [];
+      report.lost = [];
+    }
+
+    // Items: through the Engine's own bag, so the journal and every check stay as they are.
+    const ops = [
+      ...report.lost.map((item) => ({ op: "take" as const, name: item.name, count: item.count, as: "used" as const })),
+      ...report.gained.map((item) => ({ op: "add" as const, name: item.name, count: item.count, log: true })),
+    ];
+    let inventory = stacks;
+    const applied: { gained: typeof report.gained; lost: typeof report.lost } = { gained: [], lost: [] };
+    if (ops.length) {
+      const committed = await commitGameInventoryChange(app.db, chatId, (current) => {
+        const outcome = applyGameInventoryOps(current, ops);
+        return { stacks: outcome.stacks, journal: outcome.journal, value: outcome.results };
+      });
+      if (committed) {
+        inventory = committed.stacks;
+        const results = (committed.value ?? []) as Array<{ ok?: boolean } | undefined>;
+        ops.forEach((op, i) => {
+          if (results[i] && results[i]!.ok === false) return;
+          if (op.op === "take") applied.lost.push({ name: op.name, count: op.count });
+          else applied.gained.push({ name: op.name, count: op.count });
+        });
+      }
+    }
+
+    // Quest and clock, in one metadata write.
+    let questOut: { name: string; objective: string | null; status: string } | null = null;
+    const time = report.minutesPassed > 0 ? advanceGameTime(meta.gameTime as never, report.minutesPassed) : null;
+    await chats.patchMetadata(
+      chatId,
+      (current) => {
+        const patch: Record<string, unknown> = { voyageKeeperLastMessageId: messageId };
+        if (time) patch.gameTime = time;
+        const currentJournal = (current.gameJournal ?? {
+          entries: [],
+          quests: [],
+          locations: [],
+          npcLog: [],
+          inventoryLog: [],
+        }) as Parameters<typeof upsertQuest>[0];
+        const list = Array.isArray(currentJournal.quests) ? currentJournal.quests : [];
+        let target = report.quest
+          ? list.find(
+              (q) =>
+                q.name.toLowerCase() === report.quest!.name.toLowerCase() || q.id === keeperQuestId(report.quest!.name),
+            )
+          : undefined;
+        if (!target && report.objectiveDone) target = list.find((q) => q.status === "active");
+        if (report.quest || (target && report.objectiveDone)) {
+          const name = target?.name ?? report.quest!.name;
+          const open = (target?.objectives ?? []).filter((o) => !o.startsWith("[Done]"));
+          const done = (target?.objectives ?? []).filter((o) => o.startsWith("[Done]"));
+          if (report.objectiveDone && open[0]) done.push(`[Done] ${open.shift()}`);
+          const next = report.quest?.objective;
+          if (next && !open.some((o) => o.toLowerCase() === next.toLowerCase())) open.unshift(next);
+          const completed = report.quest?.status === "completed";
+          const objectives = completed ? [...done, ...open.map((o) => `[Done] ${o}`)] : [...done, ...open];
+          questOut = {
+            name,
+            objective: completed ? null : (open[0] ?? null),
+            status: completed ? "completed" : target ? "progress" : "new",
+          };
+          patch.gameJournal = upsertQuest(currentJournal, {
+            id: target?.id ?? keeperQuestId(name),
+            name,
+            status: completed ? "completed" : "active",
+            description: target?.description || (open[0] ?? `${name}.`),
+            objectives,
+          });
+        }
+        return patch;
+      },
+      { touchUpdatedAt: false },
+    );
+
+    return {
+      gained: applied.gained,
+      lost: applied.lost,
+      quest: questOut,
+      arrivedAt: report.arrivedAt,
+      minutesPassed: report.minutesPassed,
+      fightStarted: report.fightStarted && !/\[(state\s*:\s*combat|combat\s*:)/i.test(narrationRaw),
+      time,
+      inventory,
+    };
   });
 
   // ── POST /game/party/recruit ──

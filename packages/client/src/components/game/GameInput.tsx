@@ -51,6 +51,8 @@ interface GameInputProps {
   inline?: boolean;
   /** Key for persisting the input draft to localStorage (e.g. chatId) */
   draftKey?: string;
+  /** Fork voyage-ui: text an Abilities/Skills/Items shortcut adds to the draft, once per token. */
+  insertRequest?: { token: number; text: string } | null;
   /** Increment to request focus on the textarea (used by the Interrupt button to jump the player into typing). */
   focusToken?: number;
   /** Increment to send what the input holds, as Send would (Retry after a turn that failed before it was saved). */
@@ -143,6 +145,7 @@ export function GameInput({
   isStreaming,
   inline,
   draftKey,
+  insertRequest,
   focusToken,
   sendToken,
   onSendTokenUnsent,
@@ -205,6 +208,30 @@ export function GameInput({
     if (addressMode !== "party" || hasPartyMembers) return;
     setAddressMode("scene");
   }, [addressMode, hasPartyMembers]);
+
+  // Fork voyage-ui: a shortcut's words join the draft where the player can finish the sentence.
+  const lastInsertTokenRef = useRef(0);
+  useEffect(() => {
+    if (!insertRequest || insertRequest.token === lastInsertTokenRef.current || draftDisabled) return;
+    lastInsertTokenRef.current = insertRequest.token;
+    setText((current) => {
+      const joined = current.trim() ? `${current.replace(/\s+$/, "")} ${insertRequest.text}` : insertRequest.text;
+      if (storageKey) {
+        try {
+          localStorage.setItem(storageKey, joined);
+        } catch {
+          /* storage blocked: the draft still holds it */
+        }
+      }
+      return joined;
+    });
+    requestAnimationFrame(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    });
+  }, [insertRequest, draftDisabled, storageKey]);
 
   // A reviewed/history game state can still disable drafting entirely.
   const lastFocusedTokenRef = useRef(0);

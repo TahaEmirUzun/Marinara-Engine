@@ -1,0 +1,176 @@
+// ──────────────────────────────────────────────
+// Fork voyage-ui: the state keeper.
+// Voyage's World Engine keeps the game's state and the model only tells the story. A small local Game
+// Master rarely writes the command tags that keep Marinara's state, so after each turn one short,
+// separate request reads the player's action and the reply and reports, as a little JSON, what plainly
+// happened: items gained or lost, the quest taken up or moved on, the place arrived at, the time passed.
+// The Engine checks every line against what is really there and applies only what fits.
+// ──────────────────────────────────────────────
+
+export interface KeeperContext {
+  playerName: string;
+  playerAction: string;
+  narration: string;
+  /** The player's own bag, by name. */
+  inventory: Array<{ name: string; quantity: number }>;
+  /** Active quests with their open objectives. */
+  quests: Array<{ name: string; objectives: string[] }>;
+  /** Where the party is, and the places of the world map by name. */
+  location: string | null;
+  places: string[];
+}
+
+export interface KeeperReport {
+  gained: Array<{ name: string; count: number }>;
+  lost: Array<{ name: string; count: number }>;
+  quest: { name: string; objective: string | null; status: "new" | "progress" | "completed" } | null;
+  objectiveDone: boolean;
+  arrivedAt: string | null;
+  minutesPassed: number;
+  /** A real fight broke out in this turn and is not over yet. */
+  fightStarted: boolean;
+}
+
+const MAX_ITEMS = 6;
+
+export function buildKeeperMessages(ctx: KeeperContext): Array<{ role: "system" | "user"; content: string }> {
+  const bag = ctx.inventory.length
+    ? ctx.inventory.map((item) => `${item.name} x${item.quantity}`).join(", ")
+    : "(empty)";
+  const quests = ctx.quests.length
+    ? ctx.quests
+        .map((quest) => `- ${quest.name}${quest.objectives.length ? `: ${quest.objectives.join("; ")}` : ""}`)
+        .join("\n")
+    : "(none)";
+  const places = ctx.places.length ? ctx.places.slice(0, 80).join(" | ") : "(no map)";
+  const system = [
+    "You are the state keeper of a text RPG. You never write story. You read one turn and report, as JSON, only what plainly happened in it.",
+    "Rules:",
+    "- items_gained: things the player character clearly received, found, bought, looted or was given in this turn. Short names. Never items only mentioned, offered or imagined.",
+    "- items_lost: things from the player's bag that were clearly used up, eaten, drunk, given away, sold, broken or lost in this turn. Use the bag's exact names.",
+    "- Money counts as an item named exactly like the money item in the bag (for example Coins).",
+    '- quest: when an NPC gives the player a task or the player accepts one, status "new" with a short name and the next concrete objective. When the player clearly advances a listed quest, status "progress" with the next objective. When a listed quest is finished, status "completed". Otherwise null.',
+    "- objective_done: true only if the current objective of a listed quest was clearly finished in this turn.",
+    "- arrived_at: the exact name of a place from the PLACES list that the player character clearly arrived at in this turn, otherwise null. Never a place only mentioned or planned.",
+    "- fight_started: true only if a real fight broke out in this turn (someone attacked, or the player attacked) and it is not over by the end of the reply. A threat, a challenge or a spar only talked about is false.",
+    "- minutes_passed: how much in-world time this turn took, in minutes (a short talk 5, a lesson 60, a journey 120, a night's sleep 480).",
+    "When unsure, leave it out. Reply with the JSON object only.",
+  ].join("\n");
+  const user = [
+    `PLAYER: ${ctx.playerName}`,
+    `BAG: ${bag}`,
+    `ACTIVE QUESTS:\n${quests}`,
+    `CURRENT PLACE: ${ctx.location ?? "unknown"}`,
+    `PLACES: ${places}`,
+    "",
+    `PLAYER ACTION:\n${clip(ctx.playerAction, 1500)}`,
+    "",
+    `NARRATOR REPLY:\n${clip(ctx.narration, 5000)}`,
+    "",
+    'Answer with: {"items_gained":[{"name":"","count":1}],"items_lost":[{"name":"","count":1}],"quest":null,"objective_done":false,"arrived_at":null,"fight_started":false,"minutes_passed":10}',
+  ].join("\n");
+  return [
+    { role: "system", content: system },
+    { role: "user", content: user },
+  ];
+}
+
+function clip(text: string, max: number): string {
+  const clean = text.replace(/\s+\n/g, "\n").trim();
+  return clean.length > max ? `${clean.slice(0, max)}…` : clean;
+}
+
+const norm = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+function itemList(value: unknown): Array<{ name: string; count: number }> {
+  if (!Array.isArray(value)) return [];
+  const out: Array<{ name: string; count: number }> = [];
+  for (const entry of value) {
+    const raw = typeof entry === "string" ? { name: entry, count: 1 } : (entry as Record<string, unknown>);
+    const name = typeof raw?.name === "string" ? raw.name.trim().replace(/\s+/g, " ") : "";
+    if (!name || name.length > 80) continue;
+    const countRaw = Number(raw.count ?? raw.quantity ?? 1);
+    const count = Number.isFinite(countRaw) ? Math.max(1, Math.min(9999, Math.round(countRaw))) : 1;
+    out.push({ name, count });
+    if (out.length >= MAX_ITEMS) break;
+  }
+  return out;
+}
+
+/** Reads the model's answer and keeps only what is true of the game: a lost item must be in the bag,
+ *  a place must be on the map. */
+export function readKeeperReport(raw: unknown, ctx: KeeperContext): KeeperReport {
+  const data = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const bagByKey = new Map(ctx.inventory.map((item) => [norm(item.name), item]));
+  const findInBag = (name: string) => {
+    const key = norm(name);
+    if (bagByKey.has(key)) return bagByKey.get(key)!;
+    // A loose match either way ("pill" for "Toxin-Expelling Pill"), only when it names one item.
+    const loose = ctx.inventory.filter((item) => {
+      const other = norm(item.name);
+      return key.length >= 3 && (other.includes(key) || key.includes(other));
+    });
+    return loose.length === 1 ? loose[0] : undefined;
+  };
+
+  const lost = itemList(data.items_lost ?? data.itemsLost).flatMap((item) => {
+    const held = findInBag(item.name);
+    return held ? [{ name: held.name, count: Math.min(item.count, held.quantity) }] : [];
+  });
+  const lostKeys = new Set(lost.map((item) => norm(item.name)));
+  const gained = itemList(data.items_gained ?? data.itemsGained).filter((item) => !lostKeys.has(norm(item.name)));
+
+  let quest: KeeperReport["quest"] = null;
+  const q = data.quest as Record<string, unknown> | null | undefined;
+  if (q && typeof q === "object" && typeof q.name === "string" && q.name.trim()) {
+    const status = q.status === "completed" ? "completed" : q.status === "progress" ? "progress" : "new";
+    const objective = typeof q.objective === "string" && q.objective.trim() ? q.objective.trim().slice(0, 240) : null;
+    quest = { name: q.name.trim().slice(0, 120), objective, status };
+  }
+
+  let arrivedAt: string | null = null;
+  const arrivedRaw =
+    typeof data.arrived_at === "string" ? data.arrived_at : typeof data.arrivedAt === "string" ? data.arrivedAt : "";
+  if (arrivedRaw.trim()) {
+    const key = norm(arrivedRaw);
+    const exact = ctx.places.find((place) => norm(place) === key);
+    const loose = exact ? [] : ctx.places.filter((place) => norm(place).includes(key) || key.includes(norm(place)));
+    const place = exact ?? (loose.length === 1 ? loose[0] : undefined);
+    if (place && norm(place) !== norm(ctx.location ?? "")) arrivedAt = place;
+  }
+
+  const minutesRaw = Number(data.minutes_passed ?? data.minutesPassed ?? 0);
+  const minutesPassed = Number.isFinite(minutesRaw) ? Math.max(0, Math.min(24 * 60, Math.round(minutesRaw))) : 0;
+
+  return {
+    gained,
+    lost,
+    quest,
+    objectiveDone: data.objective_done === true || data.objectiveDone === true,
+    arrivedAt,
+    minutesPassed,
+    fightStarted: data.fight_started === true || data.fightStarted === true,
+  };
+}
+
+/** The game clock moved on by some minutes. */
+export function advanceGameTime(
+  time: { day?: number; hour?: number; minute?: number } | null | undefined,
+  minutes: number,
+): { day: number; hour: number; minute: number } {
+  const day = Math.max(1, Math.round(time?.day ?? 1));
+  const hour = Math.max(0, Math.min(23, Math.round(time?.hour ?? 8)));
+  const minute = Math.max(0, Math.min(59, Math.round(time?.minute ?? 0)));
+  const total = (day - 1) * 1440 + hour * 60 + minute + Math.max(0, minutes);
+  return { day: Math.floor(total / 1440) + 1, hour: Math.floor((total % 1440) / 60), minute: total % 60 };
+}
+
+/** A quest id from its name, stable across turns. */
+export function keeperQuestId(name: string): string {
+  return `quest-${norm(name).replace(/ /g, "-").slice(0, 60) || "untitled"}`;
+}

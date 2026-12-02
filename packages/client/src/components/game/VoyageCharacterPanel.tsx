@@ -582,13 +582,13 @@ function InventoryTab({
 
 // ── Skills ──
 
-interface SkillView {
+export interface SkillView {
   skill: MarinaraSkillDef;
   className: string;
   learned: boolean;
 }
 
-function marinaraSkills(progression: MarinaraCardProgression): SkillView[] {
+export function marinaraSkills(progression: MarinaraCardProgression): SkillView[] {
   const list: SkillView[] = [];
   const seen = new Set<string>();
   const trained = Object.keys(progression.classLevels ?? {});

@@ -130,7 +130,7 @@ export function marinaraFightStart(input: {
   marinaraApplyCompanions(keepers);
   for (const { fighter, member } of keepers) party.push(marinaraCombatant(fighter, kept(member)));
   const partyAverageHp = fighters.length ? fighters.reduce((sum, one) => sum + one.maxHp, 0) / fighters.length : 20;
-  const foes = marinaraFoeFighters({
+  const foeInput = {
     foes: input.enemies as unknown as MarinaraFoeBrief[],
     partyLevels: fighters.map((one) => one.level),
     partyAverageHp,
@@ -138,7 +138,14 @@ export function marinaraFightStart(input: {
     keepAll: input.storyFight,
     ...(input.setting ? { setting: input.setting } : {}),
     ...(input.encounter ? { encounter: input.encounter } : {}),
-  });
+  };
+  let foes = marinaraFoeFighters(foeInput);
+  // Fork voyage-ui: a fight the budget emptied (a lone level 1 cultivator against an elite) would open
+  // already won. Then every foe the story named fights after all, each fitted down to the party's level.
+  if (!foes.fighters.length && input.enemies.length) {
+    const kept = marinaraFoeFighters({ ...foeInput, keepAll: true });
+    foes = { ...kept, notes: [...foes.notes, "Every foe was over the encounter budget; they fight anyway."] };
+  }
   // A rare treasure foe (Alyssa 2026-11-01): about 1 chance encounter in 32, or when the story found one.
   // Never in a story's own fight.
   if (input.setting && !input.storyFight && (input.chance || input.treasure)) {

@@ -307,7 +307,8 @@ import { formatNarration } from "./game-narration-format";
 import { GameInput } from "./GameInput";
 import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
-import { VoyageCharacterPanel } from "./VoyageCharacterPanel";
+import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
+import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
 import { GameProgressClocks } from "./GameProgressClocks";
 import { GamePartyBar } from "./GamePartyBar";
@@ -1694,6 +1695,13 @@ const GameSetupWizard = lazy(async () => {
   const module = await import("./GameSetupWizard");
   return { default: module.GameSetupWizard };
 });
+
+/** Fork voyage-ui: an item spent by using it, read from its name (a plain item has no catalog). */
+const PLAIN_CONSUMABLE_NAME =
+  /\b(pill|pills|potion|elixir|tonic|draught|brew|salve|ointment|bandage|herb|herbs|talisman|scroll|food|ration|rations|bun|buns|tea|wine|dumpling|fruit|meat|bomb|powder|incense|charm paper|spirit stone|core)\b/i;
+function isPlainConsumableName(name: string): boolean {
+  return PLAIN_CONSUMABLE_NAME.test(name);
+}
 
 const GameJournal = lazy(async () => {
   const module = await import("./GameJournal");
@@ -3094,6 +3102,7 @@ function GameSurfaceComponent({
   // Which party member the Voyage Character panel shows, and whether the Journal panel is out.
   const [voyageCharacterId, setVoyageCharacterId] = useState<string | null>(null);
   const [voyageJournalOpen, setVoyageJournalOpen] = useState(false);
+  const [voyageInsert, setVoyageInsert] = useState<{ token: number; text: string } | null>(null);
   // The Gallery drawer in an open Chat Settings window counts as an open game panel.
   const chatSettingsOpen = useFloatingWindowStore((state) => state.open[CHAT_SETTINGS_WINDOW_ID] === true);
   const galleryDrawerExpanded = useUIStore((state) => state.chatSettingsExpandedSections["game-gallery"] === true);
@@ -8304,6 +8313,111 @@ function GameSurfaceComponent({
     [inventoryLabel, localizeUi],
   );
 
+  // ── Fork voyage-ui: the state keeper ──
+  // When a Game Master turn finishes streaming, one short request reports what plainly happened in it
+  // (items, quest, arrival, time). The server applies items and quests; the place and clock land here.
+  const keeperStreamSeenRef = useRef(false);
+  const handleRequestManualCombatStartRef = useRef<(() => Promise<void>) | null>(null);
+  const keeperDoneRef = useRef<Set<string>>(new Set());
+  const [voyageKeeperBusy, setVoyageKeeperBusy] = useState(false);
+  useEffect(() => {
+    if (isStreaming) {
+      keeperStreamSeenRef.current = true;
+      return;
+    }
+    if (!keeperStreamSeenRef.current) return;
+    const message = latestAssistantMsg;
+    if (!activeChatId || !message?.id || message.role !== "assistant") return;
+    if (gameState === "combat" || keeperDoneRef.current.has(message.id)) return;
+    keeperStreamSeenRef.current = false;
+    keeperDoneRef.current.add(message.id);
+    const chatId = activeChatId;
+    const definition = activeSpatialContext?.definition ?? null;
+    const locations = (definition?.locations ?? []).filter((loc) => loc.status !== "archived");
+    const current = locations.find((loc) => loc.id === activeSpatialContext?.currentLocationId) ?? null;
+    const player = partyMembers.find((member) => member.id.startsWith("persona:"));
+    setVoyageKeeperBusy(true);
+    void api
+      .post<{
+        skipped?: string;
+        gained?: Array<{ name: string; count: number }>;
+        lost?: Array<{ name: string; count: number }>;
+        quest?: { name: string; objective: string | null; status: string } | null;
+        arrivedAt?: string | null;
+        fightStarted?: boolean;
+        time?: { day: number; hour: number; minute: number } | null;
+        inventory?: GameInventoryStack[];
+      }>("/game/voyage-keeper", {
+        chatId,
+        messageId: message.id,
+        playerName: player?.name ?? "the player",
+        location: current?.name ?? null,
+        places: locations.map((loc) => loc.name),
+      })
+      .then(async (result) => {
+        if (!result || result.skipped || useChatStore.getState().activeChatId !== chatId) return;
+        const cards: Array<{ text: string; gain: boolean }> = [
+          ...(result.gained ?? []).map((item) => ({
+            text: `+${item.count > 1 ? `${item.count} ` : ""}${item.name}`,
+            gain: true,
+          })),
+          ...(result.lost ?? []).map((item) => ({
+            text: `−${item.count > 1 ? `${item.count} ` : ""}${item.name}`,
+            gain: false,
+          })),
+        ];
+        if (result.inventory && cards.length) {
+          const inventory = normalizeGameInventoryStacks(result.inventory);
+          inventoryItemsRef.current = inventory;
+          setInventoryItems(inventory);
+          syncInventoryToChatCache(inventory);
+          setInventoryNotifications(cards);
+          if (notificationTimerRef.current) clearTimeout(notificationTimerRef.current);
+          notificationTimerRef.current = setTimeout(() => setInventoryNotifications([]), 5000);
+        }
+        if (result.quest) {
+          const what =
+            result.quest.status === "new"
+              ? "New quest"
+              : result.quest.status === "completed"
+                ? "Quest completed"
+                : "Quest updated";
+          toast.success(`${what}: ${result.quest.name}`, {
+            description: result.quest.objective ? `Objective: ${result.quest.objective}` : undefined,
+          });
+        }
+        if (result.time) {
+          const snapshot = useGameStateStore.getState().current;
+          if (snapshot?.chatId === chatId)
+            useGameStateStore.getState().setGameState({ ...snapshot, time: formatGameTimeForHud(result.time) });
+        }
+        const target = result.arrivedAt ? locations.find((loc) => loc.name === result.arrivedAt) : null;
+        if (target && definition) {
+          try {
+            await api.put(`/chats/${chatId}/spatial-context`, {
+              expectedRevision: definition.revision,
+              expectedCurrentLocationId: activeSpatialContext?.currentLocationId ?? null,
+              replacementCurrentLocationId: target.id,
+              definition,
+            });
+            toast.info(`Arrived: ${target.name}`);
+          } catch {
+            /* the map moved meanwhile: the player can set the place from the map */
+          }
+          void spatialContext.refetch();
+        }
+        void queryClient.invalidateQueries({ queryKey: chatKeys.detail(chatId) });
+        // The Game Master told a fight but never started one: offer it, as the Combat button does.
+        if (result.fightStarted && useGameModeStore.getState().gameState !== "combat")
+          void handleRequestManualCombatStartRef.current?.();
+      })
+      .catch(() => {
+        /* the keeper is a helper: a failed read changes nothing */
+      })
+      .finally(() => setVoyageKeeperBusy(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isStreaming, latestAssistantMsg?.id, activeChatId, gameState]);
+
   /** An item added by name into one party member's bag (the player's without `holder`): onto that
    *  bag's stack of it, or a new stack. Resolves to the stack's id, so the screen can select it. */
   const handleAddInventoryItem = useCallback(
@@ -9542,7 +9656,23 @@ function GameSurfaceComponent({
     async (stackId: string, label: string, more?: number, lasts?: number) => {
       setInventoryOpen(false);
       const stack = inventoryItemsRef.current.find((entry) => entry.id === stackId);
-      const said = () => sendMessage(`I use my ${label}.`);
+      // Fork voyage-ui: a plain consumable (a pill, a potion, a talisman) is spent here, by the Engine, as
+      // Voyage does, and the GM is told it is already gone: a small model never writes the removal itself.
+      const said = async () => {
+        if (stack && gameRuleset.status === "none" && isPlainConsumableName(stack.name)) {
+          const results = await commitInventory([{ op: "take", name: stack.name, count: 1, as: "used" }]).catch(
+            () => null,
+          );
+          if (results && results.length > 0) {
+            showInventoryNotification(`${label} used`, false);
+            void sendMessage(
+              `I use my ${label}.\n\n[item_used]\nOne ${label} was used and is gone from the bag. Narrate its effect.\n[/item_used]`,
+            );
+            return;
+          }
+        }
+        void sendMessage(`I use my ${label}.`);
+      };
       // Only an item the screen already knows has no use is simply said. One it cannot tell about yet
       // (the ruleset or its catalogs still loading) goes to the Engine, which always knows.
       const known = stack?.item ? inventoryItemBook?.itemOf(stack.item) : undefined;
@@ -9550,7 +9680,7 @@ function GameSurfaceComponent({
       // by the Engine too.
       const engineUse = !!known?.entry.item?.use || (more !== undefined && !!known?.entry.item?.moreUsesRolled);
       if (!stack?.item || gameRuleset.status === "none" || (known && !engineUse)) {
-        said();
+        void said();
         return;
       }
       const usedIn = activeChatId;
@@ -9586,7 +9716,7 @@ function GameSurfaceComponent({
         const held = Array.isArray(heldBy) ? heldBy.filter((name) => typeof name === "string").join(", ") : "";
         // Nothing the Engine uses: it is said as any other item is.
         if (reason === "no-use" || reason === "not-ruleset-item" || reason === "no-ruleset") {
-          if (useChatStore.getState().activeChatId === usedIn) said();
+          if (useChatStore.getState().activeChatId === usedIn) void said();
           return;
         }
         toast.error(
@@ -9629,6 +9759,7 @@ function GameSurfaceComponent({
     },
     [
       activeChatId,
+      commitInventory,
       gameRuleset.status,
       inventoryItemBook,
       localizeUi,
@@ -10745,6 +10876,7 @@ function GameSurfaceComponent({
       combatGenerationError,
     ],
   );
+  handleRequestManualCombatStartRef.current = handleRequestManualCombatStart;
 
   useEffect(() => {
     if (!queuedQte || !latestAssistantMsg?.id) return;
@@ -11362,6 +11494,89 @@ function GameSurfaceComponent({
       };
     },
     [chatMeta.gameCharacterCards],
+  );
+
+  // ── Fork voyage-ui: objective line and Abilities / Skills / Items shortcuts above the input ──
+  const voyagePlayerCard = useMemo(() => {
+    const player = partyMembers.find((member) => member.id.startsWith("persona:"));
+    const card = player ? partyCards[player.id] : undefined;
+    if (!card) return null;
+    const stored = findStoredGameCard(card.title);
+    return { card, progression: readMarinaraCardProgression(stored.cards[stored.index]?.marinara) };
+  }, [partyMembers, partyCards, findStoredGameCard]);
+  const voyageObjective = useMemo(() => {
+    const journal = chatMeta.gameJournal as
+      { quests?: Array<{ name?: string; status?: string; objectives?: string[] }> } | undefined;
+    const active = (journal?.quests ?? []).filter((quest) => quest.status === "active");
+    const quest = active[active.length - 1];
+    if (!quest) return null;
+    const open = (quest.objectives ?? []).find((objective) => !String(objective).startsWith("[Done]"));
+    return { name: quest.name ?? "", objective: open ?? quest.name ?? null };
+  }, [chatMeta.gameJournal]);
+  const voyageShortcuts = useMemo(() => {
+    const progression = voyagePlayerCard?.progression;
+    const learned = progression ? marinaraSkills(progression).filter((view) => view.learned) : [];
+    const abilities: VoyageShortcutEntry[] = learned
+      .filter((view) => view.skill.kind === "active")
+      .map((view) => ({
+        key: view.skill.id,
+        label: view.skill.label,
+        detail: view.skill.summary,
+        insert: `I use ${view.skill.label} `,
+      }));
+    const skills: VoyageShortcutEntry[] = [
+      ...(progression
+        ? [
+            {
+              key: "class",
+              label: `${marinaraClass(progression.activeClass)?.label ?? "Class"} arts`,
+              detail: `Class level ${progression.classLevels?.[progression.activeClass] ?? 1}`,
+              insert: `Using my ${marinaraClass(progression.activeClass)?.label ?? "martial"} training, I `,
+            },
+          ]
+        : []),
+      ...learned
+        .filter((view) => view.skill.kind === "passive")
+        .map((view) => ({
+          key: view.skill.id,
+          label: view.skill.label,
+          detail: view.skill.summary,
+          insert: `Relying on my ${view.skill.label}, I `,
+        })),
+      ...(voyagePlayerCard?.card.gameCard?.abilities ?? []).map((ability) => ({
+        key: `card:${ability}`,
+        label: ability,
+        insert: `Using ${ability}, I `,
+      })),
+    ];
+    const items: VoyageShortcutEntry[] = inventoryItems
+      .filter((stack) => !stack.holder)
+      .map((stack) => {
+        const label = stack.nickname || stack.name;
+        return {
+          key: stack.id,
+          label,
+          detail: stack.quantity > 1 ? `x${stack.quantity}` : stack.equipped ? "Equipped" : undefined,
+          insert: `I use my ${label} `,
+        };
+      });
+    return { abilities, skills, items };
+  }, [voyagePlayerCard, inventoryItems]);
+  const voyageActionBar = (
+    <VoyageActionBar
+      objective={voyageObjective?.objective ?? null}
+      questName={voyageObjective?.name ?? null}
+      abilities={voyageShortcuts.abilities}
+      skills={voyageShortcuts.skills}
+      items={voyageShortcuts.items}
+      onInsert={(text) => setVoyageInsert({ token: Date.now(), text })}
+      busy={voyageKeeperBusy}
+      onOpenQuest={() => {
+        setVoyageCharacterId(null);
+        setVoyageMapOpen(false);
+        setVoyageJournalOpen(true);
+      }}
+    />
   );
 
   const handleSaveRulesetSheet = useCallback(
@@ -14950,27 +15165,33 @@ function GameSurfaceComponent({
                         // declaration is dynamic, so the input returns when it has no action to offer.
                         inputSlot={
                           activeExperienceChrome?.providesPlayerInput ? undefined : (
-                            <GameInput
-                              onSend={handleSendGameTurn}
-                              onRollDice={handleRollDice}
-                              hasPartyMembers={partyMembers.length > 0}
-                              pendingMoveLabel={pendingMapMove?.label ?? null}
-                              onClearPendingMove={() => setPendingMapMove(null)}
-                              disabled={gameInputGenerationBlocked || sequentialGameMediaPending || !sessionInteractive}
-                              draftDisabled={!sessionInteractive}
-                              isStreaming={gameInputGenerationBlocked}
-                              inline
-                              draftKey={activeChatId}
-                              focusToken={gameInputFocusToken}
-                              sendToken={gameInputSendToken}
-                              onSendTokenUnsent={retryWithoutUnsentTurn}
-                              onIllustrate={handleManualSceneIllustration}
-                              spatialCapabilityEnabled={hierarchicalMapsActive}
-                              interruptMode={pendingInterruptMode}
-                              sessionConcluded={!sessionInteractive}
-                              onStartNewSession={handleStartNewSession}
-                              startNewSessionPending={startSessionLocked}
-                            />
+                            <>
+                              {voyageLayout && voyageActionBar}
+                              <GameInput
+                                insertRequest={voyageInsert}
+                                onSend={handleSendGameTurn}
+                                onRollDice={handleRollDice}
+                                hasPartyMembers={partyMembers.length > 0}
+                                pendingMoveLabel={pendingMapMove?.label ?? null}
+                                onClearPendingMove={() => setPendingMapMove(null)}
+                                disabled={
+                                  gameInputGenerationBlocked || sequentialGameMediaPending || !sessionInteractive
+                                }
+                                draftDisabled={!sessionInteractive}
+                                isStreaming={gameInputGenerationBlocked}
+                                inline
+                                draftKey={activeChatId}
+                                focusToken={gameInputFocusToken}
+                                sendToken={gameInputSendToken}
+                                onSendTokenUnsent={retryWithoutUnsentTurn}
+                                onIllustrate={handleManualSceneIllustration}
+                                spatialCapabilityEnabled={hierarchicalMapsActive}
+                                interruptMode={pendingInterruptMode}
+                                sessionConcluded={!sessionInteractive}
+                                onStartNewSession={handleStartNewSession}
+                                startNewSessionPending={startSessionLocked}
+                              />
+                            </>
                           )
                         }
                       />

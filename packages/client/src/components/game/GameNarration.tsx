@@ -19,6 +19,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
+  ChevronsRight,
   AlertTriangle,
   MessageCircle,
   RefreshCw,
@@ -4477,6 +4478,26 @@ export function GameNarration({
               >
                 <span className="hidden sm:inline">{localizeUi("ui.game.gamenarration.return")}</span>
                 <span className="sm:hidden">⤴</span>
+              </button>
+            )}
+            {/* Fork voyage-ui: read the whole turn at once, as Voyage shows it, and get to the input. */}
+            {!reviewingPast && !isStreaming && segments.length > 1 && activeIndex < segments.length - 1 && (
+              <button
+                onClick={() => {
+                  const last = segments.length - 1;
+                  const seg = segments[last];
+                  const len = seg ? effectDisplayLength(seg.content) : 0;
+                  setAutoPlay(false);
+                  setActiveIndex(last);
+                  setVisibleChars(len);
+                  twRef.current.pos = len;
+                }}
+                title="Skip to the end of this turn"
+                aria-label="Skip to the end of this turn"
+                className="mari-chat-style-control mari-game-nav flex items-center justify-center gap-1 self-stretch rounded-lg border border-[var(--border)] bg-[var(--muted)]/20 px-2 text-xs text-[var(--foreground)]/70 transition-colors hover:bg-[var(--muted)]/40 dark:border-white/10 dark:bg-white/5 dark:text-white/70 dark:hover:bg-white/10"
+              >
+                <ChevronsRight size={13} />
+                <span className="hidden sm:inline">Skip</span>
               </button>
             )}
             <button
