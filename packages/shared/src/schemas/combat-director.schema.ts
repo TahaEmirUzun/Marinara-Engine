@@ -183,7 +183,9 @@ export const combatDirectorItemEffectSchema = z.object({
       modifier: z.number().finite().min(-100000).max(100000).optional(),
       stat: z.enum(["hp", "attack", "defense", "speed"]).optional().catch(undefined),
     })
-    .optional(),
+    .optional()
+    // Fork voyage-ui: a status a small model left without a name or emoji is dropped, never the fight.
+    .catch(undefined),
 });
 
 export const combatDirectorClassicActionSchema = z.discriminatedUnion("type", [
