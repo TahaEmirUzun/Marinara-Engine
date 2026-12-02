@@ -446,7 +446,7 @@ export function GameJournal({
       {/* Content */}
       <div
         data-game-journal-scroll
-        className="relative min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-y-contain p-4 [-webkit-overflow-scrolling:touch]"
+        className="relative min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-y-contain p-4 [-webkit-overflow-scrolling:touch] [scrollbar-color:rgba(255,255,255,0.18)_transparent] [scrollbar-width:thin]"
       >
         {activeTab === "quests" && (
           <QuestsView

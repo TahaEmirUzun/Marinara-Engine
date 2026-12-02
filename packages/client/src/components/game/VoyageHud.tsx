@@ -579,7 +579,9 @@ export function VoyageDrawer({ open, title, side = "right", onClose, children }:
             <X size={14} />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 [scrollbar-color:rgba(255,255,255,0.18)_transparent] [scrollbar-width:thin]">
+          {children}
+        </div>
       </aside>
     </>
   );

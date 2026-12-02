@@ -295,6 +295,7 @@ import {
   readRulesetLive,
   applyRulesetSheetOp,
   evaluateRulesetSheet,
+  type RulesetSheetOp,
   rulesetHealthWords,
   rulesetSheetBuildsByName,
   rulesetSheetHealth,
@@ -12460,16 +12461,24 @@ function GameSurfaceComponent({
         const player = partyMembers.find((member) => member.id.startsWith("persona:"));
         const sheet = rulesetSheetFor(player?.id ?? partyMembers[0]?.id);
         if (sheet?.status === "ok" && sheet.envelope && skills.some((skill) => skill.id === check.skill)) {
-          const before = readRulesetLive(definition, sheet.envelope.build, sheet.live, sheet.items).progress?.[check.skill] ?? 0;
-          const applied = applyRulesetSheetOp(
-            definition,
-            sheet.envelope.build,
-            sheet.live,
-            { op: "practice", skill: check.skill, to: Math.min(99, before + gain) },
-            undefined,
-            sheet.items,
-          );
-          if (applied.ok) sheet.onLiveChange(applied.live);
+          const build = sheet.envelope.build;
+          const before = readRulesetLive(definition, build, sheet.live, sheet.items).progress?.[check.skill] ?? 0;
+          const ops: RulesetSheetOp[] = [{ op: "practice", skill: check.skill, to: Math.min(99, before + gain) }];
+          // A technique's Qi and Stamina are paid as it is used.
+          if (check.source) {
+            const rows = ((build as { lists?: Record<string, unknown> }).lists?.techniques ?? []) as Array<
+              Record<string, unknown>
+            >;
+            const row = rows.find((one) => String(one.name ?? "").toLowerCase() === check.source!.toLowerCase());
+            if (row && Number(row.qi) > 0) ops.push({ op: "spend", pool: "qi", amount: Number(row.qi) });
+            if (row && Number(row.stamina) > 0) ops.push({ op: "spend", pool: "stamina", amount: Number(row.stamina) });
+          }
+          let live = sheet.live;
+          for (const op of ops) {
+            const applied = applyRulesetSheetOp(definition, build, live, op, undefined, sheet.items);
+            if (applied.ok) live = applied.live;
+          }
+          if (live && live !== sheet.live) sheet.onLiveChange(live);
         }
       } catch (error) {
         console.warn("[voyage-check] Could not roll the action's check", error);

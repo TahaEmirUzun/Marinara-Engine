@@ -8,6 +8,7 @@
 // Every change goes through the same functions the full sheet and the inventory use.
 // ──────────────────────────────────────────────
 import { useMemo, useState, type ReactNode } from "react";
+import { useQueries } from "@tanstack/react-query";
 import { ChevronDown, Dumbbell, Lock, Pencil, Search, Sparkles, Swords } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -18,6 +19,7 @@ import {
   type GameInventoryStack,
   type GameInventoryWear,
   type RulesetCatalogEntry,
+  type RulesetCatalogPayload,
   type RulesetDefinition,
   type RulesetItemBook,
   type RulesetSheetEnvelope,
@@ -27,6 +29,7 @@ import { cn, getAvatarCropStyle } from "../../lib/utils";
 import type { CharacterSheetCard, GameCharacterSheetRuleset } from "./GameCharacterSheet";
 import { RulesetItemDetails } from "./GameInventory";
 import { useRulesetDefinitionText } from "../../hooks/use-ruleset-text";
+import { rulesetCatalogQuery } from "../../hooks/use-capability-packages";
 
 type Tab = "stats" | "inventory" | "skills" | "traits" | "abilities";
 const TABS: Array<{ id: Tab; label: string }> = [
@@ -53,6 +56,14 @@ const ABILITY_NAMES: Record<string, string> = {
   wis: "Wisdom",
   cha: "Charisma",
 };
+
+interface ItemData {
+  category?: string;
+  rarity?: string;
+  stats?: Record<string, unknown>;
+  slots?: Record<string, number>;
+  use?: unknown;
+}
 
 type OkRuleset = Extract<GameCharacterSheetRuleset, { status: "ok" }>;
 
@@ -216,17 +227,25 @@ function rowsOf(envelope: RulesetSheetEnvelope | undefined, list: string): Row[]
   return Array.isArray(rows) ? (rows as Row[]) : [];
 }
 
+/** The catalogs the panel reads: loaded from the server, as the sheet editor loads them, with the
+ *  definition's own inline entries as a fallback. */
+type CatalogMap = Record<string, readonly RulesetCatalogEntry[]>;
+let panelCatalogs: CatalogMap = {};
+
+function catalogEntries(definition: RulesetDefinition, catalogId: string): RulesetCatalogEntry[] {
+  const loaded = panelCatalogs[catalogId];
+  if (loaded?.length) return [...loaded];
+  const catalog = (definition.catalogs ?? []).find((c) => c.id === catalogId);
+  return ((catalog as { entries?: RulesetCatalogEntry[] } | undefined)?.entries as RulesetCatalogEntry[] | undefined) ?? [];
+}
+
 function catalogEntry(definition: RulesetDefinition, ref: unknown): RulesetCatalogEntry | undefined {
   if (typeof ref !== "string" || !ref.includes("/")) return undefined;
   const [catalogId, entryId] = ref.split("/");
-  const catalog = (definition.catalogs ?? []).find((c) => c.id === catalogId);
-  return (catalog?.entries as RulesetCatalogEntry[] | undefined)?.find((e) => e.id === entryId);
+  return catalogEntries(definition, catalogId!).find((e) => e.id === entryId);
 }
 
-function catalogEntries(definition: RulesetDefinition, catalogId: string): RulesetCatalogEntry[] {
-  const catalog = (definition.catalogs ?? []).find((c) => c.id === catalogId);
-  return (catalog?.entries as RulesetCatalogEntry[] | undefined) ?? [];
-}
+const PANEL_CATALOGS = ["origins", "roots", "paths", "fates", "techniques", "skill_guide"];
 
 /** The +/- a builder pick gives, as chips: "+1 STR", "-1 CHA", "Trained: Qi Control". */
 export function rulesetGrantChips(definition: RulesetDefinition, entry: RulesetCatalogEntry | undefined) {
@@ -295,6 +314,22 @@ export function VoyageRulesetPanel(props: VoyageRulesetPanelProps) {
   const { definition, envelope, live, items } = ruleset;
   const [tab, setTab] = useState<Tab>("stats");
   const build = envelope?.build;
+  const catalogIds = useMemo(
+    () => PANEL_CATALOGS.filter((id) => (definition.catalogs ?? []).some((c) => c.id === id)),
+    [definition],
+  );
+  const loadedCatalogs = useQueries({
+    queries: catalogIds.map((catalogId) => rulesetCatalogQuery(definition.id, catalogId, definition.version)),
+    combine: (results) => {
+      const map: CatalogMap = {};
+      results.forEach((result, index) => {
+        const data = result.data as RulesetCatalogPayload | undefined;
+        if (data) map[catalogIds[index]!] = data.entries as readonly RulesetCatalogEntry[];
+      });
+      return map;
+    },
+  });
+  panelCatalogs = loadedCatalogs;
 
   const resolved = useMemo(
     () => (build ? readRulesetLive(definition, build, live, items) : null),
@@ -592,8 +627,9 @@ function InventoryTab({ ctx }: { ctx: PanelContext }) {
     () =>
       stacks.map((stack) => {
         const entry = stack.item && itemBook ? itemBook.itemOf(stack.item) : undefined;
-        const category = entry?.coin ? "currency" : ((entry as { category?: string } | undefined)?.category ?? "other");
-        return { stack, entry, category, name: gameInventoryStackLabel(stack) };
+        const data = (entry?.entry as { item?: ItemData } | undefined)?.item;
+        const category = entry?.coin ? "currency" : (data?.category ?? "other");
+        return { stack, entry, data, category, name: gameInventoryStackLabel(stack) };
       }),
     [stacks, itemBook],
   );
@@ -608,7 +644,7 @@ function InventoryTab({ ctx }: { ctx: PanelContext }) {
   const slotUse = (slot: string) =>
     all
       .filter((item) => item.stack.equipped)
-      .reduce((sum, item) => sum + Number((item.entry as { slots?: Record<string, number> } | undefined)?.slots?.[slot] ?? 0), 0);
+      .reduce((sum, item) => sum + Number((item.entry?.slots ?? item.data?.slots)?.[slot] ?? 0), 0);
 
   const run = async (key: string, task: () => Promise<unknown> | void) => {
     setBusy(key);
@@ -632,7 +668,7 @@ function InventoryTab({ ctx }: { ctx: PanelContext }) {
         </div>
       )}
       <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-        {[["all", "All"], ["equipped", "Equipped"], ...categories.map((c) => [c, categoryLabels[c] ?? "Currency"])].map(
+        {[["all", "All"], ["equipped", "Equipped"], ...categories.map((c) => [c, categoryLabels[c] ?? (c === "currency" ? "Currency" : "Other")])].map(
           ([id, label]) => (
             <button
               key={id}
@@ -659,11 +695,11 @@ function InventoryTab({ ctx }: { ctx: PanelContext }) {
           <div key={category}>
             <SectionTitle>{categoryLabels[category] ?? (category === "currency" ? "Currency" : "Other")}</SectionTitle>
             <div className="border-t border-white/[0.07]">
-              {list.map(({ stack, entry, name }) => {
-                const rarity = (entry as { rarity?: string } | undefined)?.rarity;
-                const grade = (entry as { stats?: Record<string, unknown> } | undefined)?.stats?.grade;
-                const wearable = !!(entry as { slots?: Record<string, number> } | undefined)?.slots;
-                const usable = !!(entry as { use?: unknown } | undefined)?.use;
+              {list.map(({ stack, entry, data, name }) => {
+                const rarity = data?.rarity;
+                const grade = data?.stats?.grade;
+                const wearable = !!(entry?.slots ?? data?.slots);
+                const usable = !!data?.use;
                 const rarityLabel = definition.items?.rarities?.find((r) => r.id === rarity)?.label;
                 return (
                   <Expandable
@@ -1032,8 +1068,7 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
       toast.error(`Not enough Qi or Stamina for ${t.name} (${t.qi} Qi, ${t.stamina} Stamina).`);
       return;
     }
-    if (t.qi && qi) ctx.apply({ op: "spend", pool: "qi", amount: t.qi });
-    if (t.stamina && stamina) ctx.apply({ op: "spend", pool: "stamina", amount: t.stamina });
+    // The cost is paid when the action is sent, with its check.
     ctx.onAction?.(`Use ${t.name} to `, { skill: t.skill, skillLabel: skillLabel(t.skill), source: t.name, bonus: t.power });
   };
 

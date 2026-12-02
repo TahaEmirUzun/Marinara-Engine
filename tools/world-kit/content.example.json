@@ -1,0 +1,1491 @@
+{
+  "meta": {
+    "id": "cultivation",
+    "name": "Cultivation (Voyage-style)",
+    "worldGuidance": null
+  },
+  "realms": [
+    {
+      "id": "mortal",
+      "label": "Mortal",
+      "checkBonus": 0,
+      "health": 0,
+      "qi": 0
+    },
+    {
+      "id": "body_tempering",
+      "label": "Body Tempering",
+      "checkBonus": 0,
+      "health": 10,
+      "qi": 10
+    },
+    {
+      "id": "qi_condensation",
+      "label": "Qi Condensation",
+      "checkBonus": 1,
+      "health": 25,
+      "qi": 30
+    },
+    {
+      "id": "foundation",
+      "label": "Foundation Establishment",
+      "checkBonus": 2,
+      "health": 50,
+      "qi": 60
+    },
+    {
+      "id": "core_formation",
+      "label": "Core Formation",
+      "checkBonus": 3,
+      "health": 90,
+      "qi": 100
+    },
+    {
+      "id": "nascent_soul",
+      "label": "Nascent Soul",
+      "checkBonus": 5,
+      "health": 150,
+      "qi": 160
+    },
+    {
+      "id": "soul_transformation",
+      "label": "Soul Transformation",
+      "checkBonus": 7,
+      "health": 240,
+      "qi": 250
+    },
+    {
+      "id": "void_refinement",
+      "label": "Void Refinement",
+      "checkBonus": 9,
+      "health": 360,
+      "qi": 380
+    },
+    {
+      "id": "immortal_ascension",
+      "label": "Immortal Ascension",
+      "checkBonus": 12,
+      "health": 520,
+      "qi": 550
+    }
+  ],
+  "itemTiers": [
+    {
+      "id": "mortal",
+      "label": "Mortal"
+    },
+    {
+      "id": "spirit",
+      "label": "Spirit"
+    },
+    {
+      "id": "earth",
+      "label": "Earth"
+    },
+    {
+      "id": "immortal",
+      "label": "Immortal"
+    },
+    {
+      "id": "heaven",
+      "label": "Heaven"
+    }
+  ],
+  "techniqueTierByRealm": [
+    "mortal",
+    "mortal",
+    "spirit",
+    "spirit",
+    "earth",
+    "earth",
+    "immortal",
+    "immortal",
+    "heaven"
+  ],
+  "skills": [
+    {
+      "id": "swordsmanship",
+      "label": "Swordsmanship",
+      "ability": "str",
+      "section": "martial",
+      "text": "Blade work of every kind: stances, footwork, sword forms and sword qi. Great successes disarm or slip past a guard."
+    },
+    {
+      "id": "fist_and_palm",
+      "label": "Fist and Palm",
+      "ability": "str",
+      "section": "martial",
+      "text": "Fists, palms and grapples, with or without qi. Breaks guards and bones."
+    },
+    {
+      "id": "movement_arts",
+      "label": "Movement Arts",
+      "ability": "dex",
+      "section": "martial",
+      "text": "Lightness skill: dodging, leaping, running across rooftops and water."
+    },
+    {
+      "id": "hidden_weapons",
+      "label": "Hidden Weapons",
+      "ability": "dex",
+      "section": "martial",
+      "text": "Needles, darts, bows and anything thrown. Rewards precision over strength."
+    },
+    {
+      "id": "athletics",
+      "label": "Athletics",
+      "ability": "str",
+      "section": "body",
+      "text": "Climbing, swimming, lifting and raw physical effort."
+    },
+    {
+      "id": "endurance",
+      "label": "Endurance",
+      "ability": "con",
+      "section": "body",
+      "text": "Holding on through pain, poison, cold and exhaustion."
+    },
+    {
+      "id": "stealth",
+      "label": "Stealth",
+      "ability": "dex",
+      "section": "body",
+      "text": "Moving unseen, hiding and slipping away."
+    },
+    {
+      "id": "qi_control",
+      "label": "Qi Control",
+      "ability": "wis",
+      "section": "dao",
+      "text": "How finely you gather, guide and release qi. Governs breakthroughs, technique power and the risk of qi deviation."
+    },
+    {
+      "id": "perception",
+      "label": "Perception",
+      "ability": "wis",
+      "section": "dao",
+      "text": "Noticing details, traps, hidden enemies and lies in a room."
+    },
+    {
+      "id": "insight",
+      "label": "Insight",
+      "ability": "wis",
+      "section": "dao",
+      "text": "Reading intentions, moods and the dao behind things."
+    },
+    {
+      "id": "alchemy",
+      "label": "Alchemy",
+      "ability": "int",
+      "section": "craft",
+      "text": "Refining pills, identifying herbs and spirit materials."
+    },
+    {
+      "id": "formations",
+      "label": "Formations and Talismans",
+      "ability": "int",
+      "section": "craft",
+      "text": "Arrays and talismans: building, breaking and reading them."
+    },
+    {
+      "id": "lore",
+      "label": "Sect Lore",
+      "ability": "int",
+      "section": "craft",
+      "text": "Knowledge of sects, realms, history and martial secrets."
+    },
+    {
+      "id": "medicine",
+      "label": "Medicine",
+      "ability": "wis",
+      "section": "craft",
+      "text": "Treating wounds, poisons and damaged meridians."
+    },
+    {
+      "id": "persuasion",
+      "label": "Persuasion",
+      "ability": "cha",
+      "section": "social",
+      "text": "Convincing, bargaining and winning people over honestly."
+    },
+    {
+      "id": "intimidation",
+      "label": "Intimidation",
+      "ability": "cha",
+      "section": "social",
+      "text": "Pressure, killing intent and threats."
+    },
+    {
+      "id": "deception",
+      "label": "Deception",
+      "ability": "cha",
+      "section": "social",
+      "text": "Lies, disguises and misdirection."
+    }
+  ],
+  "origins": [
+    {
+      "id": "outer-disciple",
+      "label": "Outer Disciple",
+      "summary": "A lowly disciple of a sect. Chores by day, stolen cultivation by night.",
+      "add": {
+        "con": 1,
+        "wis": 1
+      },
+      "skills": [
+        "qi_control",
+        "lore"
+      ],
+      "notes": "Knows sect customs and the outer court. Contribution points can be earned through sect tasks."
+    },
+    {
+      "id": "fallen-sect-heir",
+      "label": "Fallen Sect's Last Disciple",
+      "summary": "The final ember of a destroyed sect, carrying its grudge and a forgotten art.",
+      "add": {
+        "dex": 1,
+        "wis": 1
+      },
+      "skills": [
+        "swordsmanship",
+        "insight"
+      ],
+      "notes": "Enemies of the old sect still hunt its survivors. Holds one secret of the fallen sect."
+    },
+    {
+      "id": "village-hunter",
+      "label": "Mountain Village Hunter",
+      "summary": "Grew up tracking spirit beasts on the edge of the wilds.",
+      "add": {
+        "str": 1,
+        "dex": 1
+      },
+      "skills": [
+        "hidden_weapons",
+        "perception"
+      ],
+      "notes": "Reads tracks and beast signs. Mortals of the frontier trust them."
+    },
+    {
+      "id": "noble-scion",
+      "label": "Noble Clan Scion",
+      "summary": "Born to a cultivation clan, raised on pills and politics.",
+      "add": {
+        "int": 1,
+        "cha": 1
+      },
+      "skills": [
+        "persuasion",
+        "lore"
+      ],
+      "notes": "Clan name opens doors and attracts jealousy. Starts with more spirit stones."
+    },
+    {
+      "id": "wandering-orphan",
+      "label": "Wandering Orphan",
+      "summary": "Survived the streets of mortal cities on wit alone.",
+      "add": {
+        "dex": 1,
+        "cha": 1
+      },
+      "skills": [
+        "deception",
+        "stealth"
+      ],
+      "notes": "Knows the underworld and black markets. Nobody notices a beggar."
+    },
+    {
+      "id": "physician-apprentice",
+      "label": "Physician's Apprentice",
+      "summary": "Learned herbs and meridians before learning to fight.",
+      "add": {
+        "int": 1,
+        "wis": 1
+      },
+      "skills": [
+        "medicine",
+        "alchemy"
+      ],
+      "notes": "Identifies herbs and poisons. Can tend wounds between fights."
+    }
+  ],
+  "spiritRoots": [
+    {
+      "id": "fire",
+      "label": "Fire Root",
+      "summary": "Fierce and fast to advance. Fire techniques come naturally.",
+      "add": {
+        "str": 1,
+        "cha": 1
+      }
+    },
+    {
+      "id": "water",
+      "label": "Water Root",
+      "summary": "Calm, deep qi. Healing and water arts flow easily.",
+      "add": {
+        "wis": 2
+      }
+    },
+    {
+      "id": "wood",
+      "label": "Wood Root",
+      "summary": "Vital and enduring. Recovers quickly from wounds.",
+      "add": {
+        "con": 2
+      }
+    },
+    {
+      "id": "metal",
+      "label": "Metal Root",
+      "summary": "Sharp and unyielding. Blades answer the cultivator's will.",
+      "add": {
+        "str": 2
+      }
+    },
+    {
+      "id": "earth",
+      "label": "Earth Root",
+      "summary": "Steady and heavy. A body like a mountain.",
+      "add": {
+        "con": 1,
+        "str": 1
+      }
+    },
+    {
+      "id": "lightning",
+      "label": "Lightning Root",
+      "summary": "A rare mutated root. Explosive speed and power.",
+      "add": {
+        "dex": 2
+      }
+    },
+    {
+      "id": "dual",
+      "label": "Dual Root",
+      "summary": "Two elements in balance. Versatile but slower.",
+      "add": {
+        "wis": 1,
+        "int": 1
+      }
+    },
+    {
+      "id": "mixed",
+      "label": "Mixed Root",
+      "summary": "Called trash by the sects. Every gain is earned twice over.",
+      "add": {
+        "con": 1,
+        "cha": 1
+      }
+    },
+    {
+      "id": "heavenly",
+      "label": "Heavenly Root",
+      "summary": "One in ten thousand. The heavens favour and envy you.",
+      "add": {
+        "wis": 2,
+        "int": 1
+      }
+    }
+  ],
+  "paths": [
+    {
+      "id": "righteous",
+      "label": "Righteous Path",
+      "summary": "Upholds justice and sect law. Righteous sects welcome you, demonic cultivators hunt you.",
+      "add": {
+        "wis": 1,
+        "cha": 1
+      },
+      "skills": [
+        "insight"
+      ]
+    },
+    {
+      "id": "demonic",
+      "label": "Demonic Path",
+      "summary": "Power at any price. Blood arts and soul techniques grow faster, but righteous sects attack on sight.",
+      "add": {
+        "str": 1,
+        "int": 1
+      },
+      "skills": [
+        "intimidation"
+      ]
+    },
+    {
+      "id": "asura",
+      "label": "Asura Path",
+      "summary": "Battle is the only dao. Grows stronger through every fight to the death.",
+      "add": {
+        "str": 1,
+        "con": 1
+      },
+      "skills": [
+        "fist_and_palm"
+      ]
+    },
+    {
+      "id": "elemental",
+      "label": "Elemental Path",
+      "summary": "Communes with the five elements and heaven's thunder. Element techniques cost less qi.",
+      "add": {
+        "wis": 1,
+        "int": 1
+      },
+      "skills": [
+        "qi_control"
+      ]
+    },
+    {
+      "id": "sword",
+      "label": "Sword Path",
+      "summary": "Becomes one with the sword. Sword intent cuts through all.",
+      "add": {
+        "dex": 1,
+        "str": 1
+      },
+      "skills": [
+        "swordsmanship"
+      ]
+    }
+  ],
+  "fates": [
+    {
+      "id": "stubborn",
+      "label": "Stubborn Heart",
+      "summary": "Never yields. Refuses to break under pressure.",
+      "add": {
+        "con": 1
+      },
+      "skills": [
+        "endurance"
+      ]
+    },
+    {
+      "id": "cunning",
+      "label": "Cunning Mind",
+      "summary": "Sees the angle in every deal.",
+      "add": {
+        "int": 1
+      },
+      "skills": [
+        "deception"
+      ]
+    },
+    {
+      "id": "heaven-envied",
+      "label": "Heaven-Envied",
+      "summary": "Fortune and calamity both seek you out.",
+      "add": {
+        "wis": 1,
+        "cha": -1
+      },
+      "skills": [
+        "insight"
+      ]
+    },
+    {
+      "id": "silver-tongue",
+      "label": "Silver Tongue",
+      "summary": "Words open doors that swords cannot.",
+      "add": {
+        "cha": 1
+      },
+      "skills": [
+        "persuasion"
+      ]
+    },
+    {
+      "id": "iron-body",
+      "label": "Iron Body",
+      "summary": "Born with sturdy bones and thick skin.",
+      "add": {
+        "str": 1,
+        "con": 1
+      },
+      "skills": []
+    },
+    {
+      "id": "keen-eyes",
+      "label": "Keen Eyes",
+      "summary": "Nothing escapes your notice.",
+      "add": {
+        "wis": 1
+      },
+      "skills": [
+        "perception"
+      ]
+    },
+    {
+      "id": "bookworm",
+      "label": "Scroll Devourer",
+      "summary": "Remembers every manual ever read.",
+      "add": {
+        "int": 1
+      },
+      "skills": [
+        "lore"
+      ]
+    },
+    {
+      "id": "fearsome",
+      "label": "Fearsome Aura",
+      "summary": "People step aside when you pass.",
+      "add": {
+        "cha": 1
+      },
+      "skills": [
+        "intimidation"
+      ]
+    },
+    {
+      "id": "light-footed",
+      "label": "Light-Footed",
+      "summary": "Moves like a falling leaf.",
+      "add": {
+        "dex": 1
+      },
+      "skills": [
+        "movement_arts"
+      ]
+    }
+  ],
+  "techniques": [
+    {
+      "id": "basic-breathing",
+      "label": "Basic Breathing Art",
+      "summary": "Draw heaven and earth qi in while meditating. Speeds breakthroughs.",
+      "realm": 0,
+      "path": "any",
+      "skill": "qi_control",
+      "power": 2,
+      "kind": "inner",
+      "mechanics": null
+    },
+    {
+      "id": "iron-palm",
+      "label": "Iron Palm",
+      "summary": "A palm strike that hits like a hammer.",
+      "realm": 0,
+      "path": "any",
+      "skill": "fist_and_palm",
+      "power": 2,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "1d8"
+        },
+        "damageType": "blunt"
+      }
+    },
+    {
+      "id": "swift-step",
+      "label": "Swift Wind Step",
+      "summary": "A burst of movement that blurs your form.",
+      "realm": 0,
+      "path": "any",
+      "skill": "movement_arts",
+      "power": 2,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "buff",
+        "temporary": {
+          "flat": 4
+        }
+      }
+    },
+    {
+      "id": "cloud-sword-form",
+      "label": "Cloudpine Basic Sword Form",
+      "summary": "Plain, reliable cuts every outer disciple learns.",
+      "realm": 0,
+      "path": "any",
+      "skill": "swordsmanship",
+      "power": 2,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "1d8"
+        },
+        "damageType": "slash"
+      }
+    },
+    {
+      "id": "sword-qi-slash",
+      "label": "Sword Qi Slash",
+      "summary": "Release a crescent of sword qi.",
+      "realm": 1,
+      "path": "sword",
+      "skill": "swordsmanship",
+      "power": 3,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "2d6"
+        },
+        "damageType": "sword qi"
+      }
+    },
+    {
+      "id": "listening-blade",
+      "label": "Listening Blade Stance",
+      "summary": "Sense an attack through the hum of your sword and parry before it lands.",
+      "realm": 1,
+      "path": "sword",
+      "skill": "swordsmanship",
+      "power": 3,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "buff",
+        "temporary": {
+          "dice": "1d8"
+        }
+      }
+    },
+    {
+      "id": "spring-healing",
+      "label": "Spring Rain Healing",
+      "summary": "Gentle qi mends flesh and meridians.",
+      "realm": 1,
+      "path": "righteous",
+      "skill": "medicine",
+      "power": 3,
+      "kind": "inner",
+      "mechanics": {
+        "kind": "heal",
+        "amount": {
+          "dice": "2d6"
+        },
+        "targets": "ally"
+      }
+    },
+    {
+      "id": "upright-palm",
+      "label": "Upright Heart Palm",
+      "summary": "A righteous strike that shakes evil qi loose.",
+      "realm": 1,
+      "path": "righteous",
+      "skill": "fist_and_palm",
+      "power": 3,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "2d6"
+        },
+        "damageType": "holy"
+      }
+    },
+    {
+      "id": "blood-claw",
+      "label": "Blood Demon Claw",
+      "summary": "Claws of condensed blood qi tear the enemy.",
+      "realm": 1,
+      "path": "demonic",
+      "skill": "fist_and_palm",
+      "power": 4,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "2d8"
+        },
+        "damageType": "blood"
+      }
+    },
+    {
+      "id": "shadow-step",
+      "label": "Ghost Shadow Step",
+      "summary": "Vanish into a shadow and step out behind the foe.",
+      "realm": 1,
+      "path": "demonic",
+      "skill": "stealth",
+      "power": 3,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "buff",
+        "temporary": {
+          "flat": 5
+        }
+      }
+    },
+    {
+      "id": "asura-roar",
+      "label": "Asura War Roar",
+      "summary": "A roar that shakes the enemy's spirit.",
+      "realm": 1,
+      "path": "asura",
+      "skill": "intimidation",
+      "power": 3,
+      "kind": "inner",
+      "mechanics": {
+        "kind": "debuff"
+      }
+    },
+    {
+      "id": "battle-frenzy",
+      "label": "Battle Frenzy",
+      "summary": "Pain only makes you stronger for a few breaths.",
+      "realm": 1,
+      "path": "asura",
+      "skill": "endurance",
+      "power": 3,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "buff",
+        "temporary": {
+          "dice": "1d10"
+        }
+      }
+    },
+    {
+      "id": "ember-finger",
+      "label": "Ember Finger",
+      "summary": "Flick a spark of spirit fire.",
+      "realm": 1,
+      "path": "elemental",
+      "skill": "qi_control",
+      "power": 3,
+      "kind": "inner",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "2d6"
+        },
+        "damageType": "fire"
+      }
+    },
+    {
+      "id": "fire-palm",
+      "label": "Blazing Sun Palm",
+      "summary": "A palm wreathed in spirit fire.",
+      "realm": 2,
+      "path": "elemental",
+      "skill": "fist_and_palm",
+      "power": 4,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "2d8"
+        },
+        "damageType": "fire"
+      }
+    },
+    {
+      "id": "frost-lotus",
+      "label": "Frost Lotus Bloom",
+      "summary": "Ice petals bloom around the foe and slow them.",
+      "realm": 2,
+      "path": "elemental",
+      "skill": "qi_control",
+      "power": 4,
+      "kind": "inner",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "2d8"
+        },
+        "damageType": "ice"
+      }
+    },
+    {
+      "id": "golden-bell",
+      "label": "Golden Bell Shield",
+      "summary": "Qi hardens into a bell of golden light.",
+      "realm": 2,
+      "path": "any",
+      "skill": "endurance",
+      "power": 4,
+      "kind": "inner",
+      "mechanics": {
+        "kind": "buff",
+        "temporary": {
+          "dice": "2d6"
+        }
+      }
+    },
+    {
+      "id": "flying-swords",
+      "label": "Seven Flying Swords",
+      "summary": "Guide seven sword lights with your will.",
+      "realm": 2,
+      "path": "sword",
+      "skill": "swordsmanship",
+      "power": 5,
+      "kind": "inner",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "3d6"
+        },
+        "damageType": "sword qi"
+      }
+    },
+    {
+      "id": "thunder-step",
+      "label": "Nine Thunder Step",
+      "summary": "Lightning-quick steps that strike as they land.",
+      "realm": 3,
+      "path": "elemental",
+      "skill": "movement_arts",
+      "power": 5,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "3d6"
+        },
+        "damageType": "lightning"
+      }
+    },
+    {
+      "id": "buddha-palm",
+      "label": "Great Mercy Palm",
+      "summary": "A golden palm that crushes evil and spares the innocent.",
+      "realm": 3,
+      "path": "righteous",
+      "skill": "fist_and_palm",
+      "power": 5,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "3d8"
+        },
+        "damageType": "holy"
+      }
+    },
+    {
+      "id": "blood-river",
+      "label": "Blood River Art",
+      "summary": "Drain an enemy's blood qi to refill your own.",
+      "realm": 3,
+      "path": "demonic",
+      "skill": "qi_control",
+      "power": 5,
+      "kind": "inner",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "3d6"
+        },
+        "damageType": "blood"
+      }
+    },
+    {
+      "id": "asura-fist",
+      "label": "Hundred Battles Fist",
+      "summary": "Every fight survived lives in this fist.",
+      "realm": 3,
+      "path": "asura",
+      "skill": "fist_and_palm",
+      "power": 6,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "3d8"
+        },
+        "damageType": "blunt"
+      }
+    },
+    {
+      "id": "heaven-sword",
+      "label": "Heaven-Splitting Sword",
+      "summary": "A single strike carrying full sword intent.",
+      "realm": 4,
+      "path": "sword",
+      "skill": "swordsmanship",
+      "power": 7,
+      "kind": "martial",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "4d8"
+        },
+        "damageType": "sword qi"
+      }
+    },
+    {
+      "id": "soul-devour",
+      "label": "Soul Devouring Art",
+      "summary": "Rips at the enemy's soul to feed your own.",
+      "realm": 4,
+      "path": "demonic",
+      "skill": "qi_control",
+      "power": 7,
+      "kind": "inner",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "3d10"
+        },
+        "damageType": "soul"
+      }
+    },
+    {
+      "id": "thousand-buddha",
+      "label": "Thousand Hands Mercy",
+      "summary": "Countless palms of light heal allies.",
+      "realm": 4,
+      "path": "righteous",
+      "skill": "medicine",
+      "power": 7,
+      "kind": "inner",
+      "mechanics": {
+        "kind": "heal",
+        "amount": {
+          "dice": "4d6"
+        },
+        "targets": "ally"
+      }
+    },
+    {
+      "id": "five-element-wheel",
+      "label": "Five Elements Wheel",
+      "summary": "Spin all five elements into one crushing wheel.",
+      "realm": 4,
+      "path": "elemental",
+      "skill": "formations",
+      "power": 7,
+      "kind": "inner",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "4d8"
+        },
+        "damageType": "elemental"
+      }
+    },
+    {
+      "id": "asura-avatar",
+      "label": "Asura Battle Avatar",
+      "summary": "Manifest a three-headed war avatar.",
+      "realm": 5,
+      "path": "asura",
+      "skill": "endurance",
+      "power": 9,
+      "kind": "inner",
+      "mechanics": {
+        "kind": "buff",
+        "temporary": {
+          "dice": "4d6"
+        }
+      }
+    },
+    {
+      "id": "sword-domain",
+      "label": "Sword Domain",
+      "summary": "Everything inside your domain is cut by invisible swords.",
+      "realm": 6,
+      "path": "sword",
+      "skill": "swordsmanship",
+      "power": 11,
+      "kind": "inner",
+      "mechanics": {
+        "kind": "attack",
+        "amount": {
+          "dice": "6d8"
+        },
+        "damageType": "sword qi"
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "iron-sword",
+      "label": "Iron Sword",
+      "summary": "A plain disciple's blade of folded iron.",
+      "category": "weapon",
+      "tier": "mortal",
+      "grade": "mid",
+      "stats": {
+        "attack": 3
+      },
+      "slots": {
+        "main_hand": 1
+      },
+      "worn": {
+        "skills": [
+          "swordsmanship"
+        ],
+        "flat": 1
+      },
+      "cost": 20
+    },
+    {
+      "id": "wooden-staff",
+      "label": "Hardwood Staff",
+      "summary": "A staff of mountain ironwood.",
+      "category": "weapon",
+      "tier": "mortal",
+      "grade": "early",
+      "stats": {
+        "attack": 2
+      },
+      "slots": {
+        "main_hand": 1
+      },
+      "worn": null,
+      "cost": 8
+    },
+    {
+      "id": "hunting-bow",
+      "label": "Hunter's Bow",
+      "summary": "Yew bow and a quiver of bone-tipped arrows.",
+      "category": "weapon",
+      "tier": "mortal",
+      "grade": "mid",
+      "stats": {
+        "attack": 3
+      },
+      "slots": {
+        "main_hand": 1
+      },
+      "worn": {
+        "skills": [
+          "hidden_weapons"
+        ],
+        "flat": 1
+      },
+      "cost": 25
+    },
+    {
+      "id": "throwing-needles",
+      "label": "Steel Throwing Needles",
+      "summary": "A roll of slender needles for the hidden-weapon arts.",
+      "category": "weapon",
+      "tier": "mortal",
+      "grade": "late",
+      "stats": {
+        "attack": 2
+      },
+      "slots": {
+        "off_hand": 1
+      },
+      "worn": {
+        "skills": [
+          "hidden_weapons"
+        ],
+        "flat": 2
+      },
+      "cost": 30
+    },
+    {
+      "id": "outer-robe",
+      "label": "Outer Disciple Robe",
+      "summary": "Grey robe of an outer disciple, lightly reinforced.",
+      "category": "armor",
+      "tier": "mortal",
+      "grade": "early",
+      "stats": {
+        "guard": 1
+      },
+      "slots": {
+        "body": 1
+      },
+      "worn": null,
+      "cost": 10
+    },
+    {
+      "id": "leather-vest",
+      "label": "Beast Leather Vest",
+      "summary": "Tanned hide of a low-grade spirit beast.",
+      "category": "armor",
+      "tier": "mortal",
+      "grade": "late",
+      "stats": {
+        "guard": 3
+      },
+      "slots": {
+        "body": 1
+      },
+      "worn": null,
+      "cost": 40
+    },
+    {
+      "id": "cloth-boots",
+      "label": "Traveler's Cloth Boots",
+      "summary": "Soft boots that make little sound.",
+      "category": "armor",
+      "tier": "mortal",
+      "grade": "early",
+      "stats": {
+        "guard": 0
+      },
+      "slots": {
+        "feet": 1
+      },
+      "worn": {
+        "skills": [
+          "stealth"
+        ],
+        "flat": 1
+      },
+      "cost": 6
+    },
+    {
+      "id": "disciple-token",
+      "label": "Outer Disciple Token",
+      "summary": "Jade token proving sect membership.",
+      "category": "accessory",
+      "tier": "mortal",
+      "grade": "early",
+      "stats": {},
+      "slots": {
+        "accessory": 1
+      },
+      "worn": {
+        "skills": [
+          "persuasion"
+        ],
+        "flat": 1
+      },
+      "cost": 0
+    },
+    {
+      "id": "spirit-iron-sword",
+      "label": "Spirit Iron Sword",
+      "summary": "A blade forged with spirit iron that hums with qi.",
+      "category": "weapon",
+      "tier": "spirit",
+      "grade": "early",
+      "stats": {
+        "attack": 7
+      },
+      "slots": {
+        "main_hand": 1
+      },
+      "worn": {
+        "skills": [
+          "swordsmanship"
+        ],
+        "flat": 2
+      },
+      "cost": 300
+    },
+    {
+      "id": "azure-cloud-robe",
+      "label": "Azure Cloud Robe",
+      "summary": "Inner-disciple robe woven with cloud silk.",
+      "category": "armor",
+      "tier": "spirit",
+      "grade": "mid",
+      "stats": {
+        "guard": 6
+      },
+      "slots": {
+        "body": 1
+      },
+      "worn": {
+        "skills": [
+          "qi_control"
+        ],
+        "flat": 1
+      },
+      "cost": 450
+    },
+    {
+      "id": "swift-wind-boots",
+      "label": "Swift Wind Boots",
+      "summary": "Boots engraved with a wind array.",
+      "category": "armor",
+      "tier": "spirit",
+      "grade": "early",
+      "stats": {
+        "guard": 2
+      },
+      "slots": {
+        "feet": 1
+      },
+      "worn": {
+        "skills": [
+          "movement_arts"
+        ],
+        "flat": 2
+      },
+      "cost": 280
+    },
+    {
+      "id": "jade-pendant",
+      "label": "Calming Jade Pendant",
+      "summary": "Cool jade that steadies the heart.",
+      "category": "accessory",
+      "tier": "spirit",
+      "grade": "mid",
+      "stats": {},
+      "slots": {
+        "accessory": 1
+      },
+      "worn": {
+        "skills": [
+          "qi_control",
+          "insight"
+        ],
+        "flat": 2
+      },
+      "cost": 400
+    },
+    {
+      "id": "blood-saber",
+      "label": "Blood Demon Saber",
+      "summary": "A saber that drinks the blood it spills.",
+      "category": "weapon",
+      "tier": "earth",
+      "grade": "early",
+      "stats": {
+        "attack": 14
+      },
+      "slots": {
+        "main_hand": 1
+      },
+      "worn": {
+        "skills": [
+          "intimidation"
+        ],
+        "flat": 3
+      },
+      "cost": 3000
+    },
+    {
+      "id": "mountain-armor",
+      "label": "Mountain Guardian Armor",
+      "summary": "Plates of earth-grade ore, heavy as a hill.",
+      "category": "armor",
+      "tier": "earth",
+      "grade": "mid",
+      "stats": {
+        "guard": 14
+      },
+      "slots": {
+        "body": 1
+      },
+      "worn": {
+        "skills": [
+          "endurance"
+        ],
+        "flat": 3
+      },
+      "cost": 3500
+    },
+    {
+      "id": "heaven-thunder-talisman",
+      "label": "Heaven Thunder Talisman",
+      "summary": "A talisman sealing a fragment of tribulation lightning.",
+      "category": "accessory",
+      "tier": "earth",
+      "grade": "late",
+      "stats": {},
+      "slots": {
+        "accessory": 1
+      },
+      "worn": {
+        "skills": [
+          "formations"
+        ],
+        "flat": 4
+      },
+      "cost": 5000
+    }
+  ],
+  "pills": [
+    {
+      "id": "qi-gathering-pill",
+      "label": "Qi Gathering Pill",
+      "summary": "Restores qi and speeds cultivation.",
+      "tier": "mortal",
+      "grade": "mid",
+      "use": {
+        "restore": {
+          "pool": "qi",
+          "amount": {
+            "dice": "2d6"
+          }
+        }
+      },
+      "cost": 15
+    },
+    {
+      "id": "minor-healing-pill",
+      "label": "Minor Healing Pill",
+      "summary": "Closes wounds and mends bruised meridians.",
+      "tier": "mortal",
+      "grade": "mid",
+      "use": {
+        "kind": "heal",
+        "amount": {
+          "dice": "2d8"
+        }
+      },
+      "cost": 20
+    },
+    {
+      "id": "spirit-healing-pill",
+      "label": "Spirit Healing Pill",
+      "summary": "A pill of spirit herbs that heals grave injuries.",
+      "tier": "spirit",
+      "grade": "mid",
+      "use": {
+        "kind": "heal",
+        "amount": {
+          "dice": "4d8"
+        }
+      },
+      "cost": 200
+    },
+    {
+      "id": "foundation-pill",
+      "label": "Foundation Establishment Pill",
+      "summary": "Raises the chance of breaking through to Foundation Establishment.",
+      "tier": "spirit",
+      "grade": "late",
+      "use": null,
+      "cost": 800
+    }
+  ],
+  "startingKits": [
+    {
+      "id": "kit_disciple",
+      "label": "Outer disciple's issue",
+      "group": "origin",
+      "lines": [
+        {
+          "item": "armory/iron-sword",
+          "equip": true
+        },
+        {
+          "item": "armory/outer-robe",
+          "equip": true
+        },
+        {
+          "item": "armory/disciple-token",
+          "equip": true
+        },
+        {
+          "item": "armory/qi-gathering-pill",
+          "count": 2
+        },
+        {
+          "coins": "low_stone",
+          "count": 10
+        }
+      ]
+    },
+    {
+      "id": "kit_fallen",
+      "label": "Relics of a fallen sect",
+      "group": "origin",
+      "lines": [
+        {
+          "item": "armory/iron-sword",
+          "equip": true
+        },
+        {
+          "item": "armory/outer-robe",
+          "equip": true
+        },
+        {
+          "item": "armory/minor-healing-pill",
+          "count": 2
+        },
+        {
+          "coins": "low_stone",
+          "count": 5
+        }
+      ]
+    },
+    {
+      "id": "kit_hunter",
+      "label": "Hunter's pack",
+      "group": "origin",
+      "lines": [
+        {
+          "item": "armory/hunting-bow",
+          "equip": true
+        },
+        {
+          "item": "armory/leather-vest",
+          "equip": true
+        },
+        {
+          "item": "armory/minor-healing-pill",
+          "count": 1
+        },
+        {
+          "coins": "tael",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "kit_noble",
+      "label": "Clan allowance",
+      "group": "origin",
+      "lines": [
+        {
+          "item": "armory/iron-sword",
+          "equip": true
+        },
+        {
+          "item": "armory/outer-robe",
+          "equip": true
+        },
+        {
+          "item": "armory/qi-gathering-pill",
+          "count": 3
+        },
+        {
+          "coins": "low_stone",
+          "count": 60
+        }
+      ]
+    },
+    {
+      "id": "kit_orphan",
+      "label": "Street kit",
+      "group": "origin",
+      "lines": [
+        {
+          "item": "armory/throwing-needles",
+          "equip": true
+        },
+        {
+          "item": "armory/cloth-boots",
+          "equip": true
+        },
+        {
+          "coins": "copper",
+          "count": 80
+        }
+      ]
+    },
+    {
+      "id": "kit_physician",
+      "label": "Physician's satchel",
+      "group": "origin",
+      "lines": [
+        {
+          "item": "armory/wooden-staff",
+          "equip": true
+        },
+        {
+          "item": "armory/outer-robe",
+          "equip": true
+        },
+        {
+          "item": "armory/minor-healing-pill",
+          "count": 3
+        },
+        {
+          "coins": "low_stone",
+          "count": 15
+        }
+      ]
+    }
+  ]
+}

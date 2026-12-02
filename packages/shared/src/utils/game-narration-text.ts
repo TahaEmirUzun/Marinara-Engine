@@ -397,7 +397,7 @@ const MARKUP_ONLY_LINE_RE = /^(?=.*[*_~#=-])[*_~#=\-\s]+$/;
  *  ("[characters] ... [/characters]", "[map] - ???", "<pin>", "PIN: 3934703"). The game's own tags are
  *  read elsewhere; these are not ones it reads, so they are taken out of what the player sees. */
 const STRAY_BLOCK_NAMES =
-  "characters|character|map|pin|pins|state|status|tracker|trackers|inventory|quests?|npcs?|locations?|scene|memory|summary|notes|stats|party|world|journal";
+  "characters|character|map|pin|pins|state|status|tracker|trackers|inventory|quests?|npcs?|locations?|scene|memory|summary|notes|stats|party|world|journal|aiturn|ai_turn|initial_context|initial_content|ooc";
 const STRAY_PAIRED_BLOCK = new RegExp(
   `[\\[<]\\s*(${STRAY_BLOCK_NAMES})\\s*[\\]>][\\s\\S]*?[\\[<]\\s*\\/\\s*\\1\\s*[\\]>]`,
   "gi",
@@ -411,7 +411,11 @@ const STRAY_SPEAKER_PREFIX = /^(\s*)\[(?:gm|game master|narrator|narration)\]\s*
 
 export function stripStrayModelMarkup(content: string): string {
   if (!content) return content;
-  const unpaired = content.replace(STRAY_SPEAKER_PREFIX, "$1").replace(STRAY_PAIRED_BLOCK, "\n");
+  const unpaired = content
+    .replace(STRAY_SPEAKER_PREFIX, "$1")
+    .replace(STRAY_PAIRED_BLOCK, "\n")
+    // An out-of-character aside the model opened and never closed runs to the end of the reply.
+    .replace(/<\s*ai_?turn\s*>[\s\S]*$/i, "");
   const lines = unpaired.split(/\r?\n/);
   const kept: string[] = [];
   // A lone opening tag ("[map]") takes the list under it with it, up to the next blank line.
