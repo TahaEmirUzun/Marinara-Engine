@@ -10036,9 +10036,11 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       location,
       places,
     };
+    // The keeper runs on the game's own (local) model unless a connection is chosen for it: a free cloud
+    // model set for scene analysis has a small daily request budget, which the keeper would halve.
     const { conn, baseUrl, defaultGenerationParameters } = await resolveConnection(
       connections,
-      (meta.gameSceneConnectionId as string) || null,
+      (meta.voyageKeeperConnectionId as string) || null,
       chat,
     );
     const provider = await createGameMainProvider(connections, conn, baseUrl);

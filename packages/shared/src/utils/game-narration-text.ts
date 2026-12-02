@@ -406,9 +406,12 @@ const STRAY_TAG_LINE = new RegExp(`^\\s*[\\[<]\\s*\\/?\\s*(?:${STRAY_BLOCK_NAMES
 const STRAY_PIN_LINE = /^\s*\**\s*PIN\s*\**\s*:\s*[\w-]+\s*$/i;
 const STRAY_PLACEHOLDER_LINE = /^\s*[-*•]?\s*\?{2,}\s*$/;
 
+/** Fork voyage-ui: a small model echoes the speaker slot it was shown ("[gm] You step forward…"). */
+const STRAY_SPEAKER_PREFIX = /^(\s*)\[(?:gm|game master|narrator|narration)\]\s*/gim;
+
 export function stripStrayModelMarkup(content: string): string {
   if (!content) return content;
-  const unpaired = content.replace(STRAY_PAIRED_BLOCK, "\n");
+  const unpaired = content.replace(STRAY_SPEAKER_PREFIX, "$1").replace(STRAY_PAIRED_BLOCK, "\n");
   const lines = unpaired.split(/\r?\n/);
   const kept: string[] = [];
   // A lone opening tag ("[map]") takes the list under it with it, up to the next blank line.

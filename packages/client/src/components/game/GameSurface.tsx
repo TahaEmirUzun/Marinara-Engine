@@ -8313,6 +8313,55 @@ function GameSurfaceComponent({
     [inventoryLabel, localizeUi],
   );
 
+  // ── Fork voyage-ui: a picture for every place ──
+  // Voyage shows each place in its own art. The first time the party is somewhere, one background is
+  // drawn for it from the map's description and kept; coming back shows the same picture. Only with an
+  // image connection set for this game.
+  const placeBackgroundBusyRef = useRef<Set<string>>(new Set());
+  const ensurePlaceBackgroundRef = useRef<
+    ((chatId: string, place: { id: string; name: string; description?: string | null } | null) => Promise<void>) | null
+  >(null);
+  ensurePlaceBackgroundRef.current = async (chatId, place) => {
+    if (!place || !chatMeta.gameImageConnectionId) return;
+    const saved = (chatMeta.voyagePlaceBackgrounds ?? {}) as Record<string, string>;
+    const show = async (tag: string) => {
+      await fetchManifest();
+      if (useChatStore.getState().activeChatId !== chatId) return;
+      useGameAssetStore.getState().setCurrentBackground(tag);
+    };
+    if (saved[place.id]) {
+      if (useGameAssetStore.getState().currentBackground !== saved[place.id]) {
+        await show(saved[place.id]!);
+        await api.patch(`/chats/${chatId}/metadata`, { gameSceneBackground: saved[place.id] }).catch(() => {});
+      }
+      return;
+    }
+    const key = `${chatId}:${place.id}`;
+    if (placeBackgroundBusyRef.current.has(key)) return;
+    placeBackgroundBusyRef.current.add(key);
+    try {
+      const setting = String((chatMeta.gameSetupConfig as { genre?: string } | null)?.genre ?? "");
+      const description = (place.description ?? "").replace(/^\[[^\]]*\]\s*/, "").trim();
+      const result = await api.post<{ success?: boolean; tag?: string }>("/backgrounds/generate-scene", {
+        chatId,
+        locationSlug: `${chatId.slice(0, 6)}-${place.id}`,
+        sceneDescription: `${place.name}${setting ? ` (${setting})` : ""}: ${description || place.name}`.slice(0, 1200),
+        reason: "First visit to this place",
+      });
+      if (!result?.tag) return;
+      await api.patch(`/chats/${chatId}/metadata`, {
+        gameSceneBackground: result.tag,
+        voyagePlaceBackgrounds: { ...saved, [place.id]: result.tag },
+      });
+      await show(result.tag);
+      void queryClient.invalidateQueries({ queryKey: chatKeys.detail(chatId) });
+    } catch {
+      /* no picture this time: the next visit tries again */
+    } finally {
+      placeBackgroundBusyRef.current.delete(key);
+    }
+  };
+
   // ── Fork voyage-ui: the state keeper ──
   // When a Game Master turn finishes streaming, one short request reports what plainly happened in it
   // (items, quest, arrival, time). The server applies items and quests; the place and clock land here.
@@ -8409,6 +8458,7 @@ function GameSurfaceComponent({
           }
           void spatialContext.refetch();
         }
+        void ensurePlaceBackgroundRef.current?.(chatId, target ?? current);
         void queryClient.invalidateQueries({ queryKey: chatKeys.detail(chatId) });
         // The Game Master told a fight but never started one: offer it, as the Combat button does.
         if (result.fightStarted && useGameModeStore.getState().gameState !== "combat")
