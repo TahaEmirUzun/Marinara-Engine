@@ -10009,7 +10009,10 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
     }
     const narrationRaw = String(assistant.content ?? "");
     // A reply that already wrote its own inventory commands keeps them: nothing is counted twice.
-    const gmWroteItems = /\[inventory\s*:/i.test(narrationRaw);
+    // The telling of a fight just won: its loot is already in the bag (laptop test 2026-12-02: the coins
+    // and arrows of a won fight were counted twice), and that fight is over.
+    const afterFight = /\[combat_result\]/i.test(playerAction);
+    const gmWroteItems = /\[inventory\s*:/i.test(narrationRaw) || afterFight;
     const narration = stripGmTags(narrationRaw);
     const stacks = normalizeGameInventoryStacks(meta.gameInventory);
     const journal = (meta.gameJournal ?? {}) as { quests?: Array<Record<string, unknown>> };
@@ -10179,7 +10182,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       quest: questOut,
       arrivedAt: report.arrivedAt,
       minutesPassed: report.minutesPassed,
-      fightStarted: report.fightStarted && !/\[(state\s*:\s*combat|combat\s*:)/i.test(narrationRaw),
+      fightStarted: report.fightStarted && !afterFight && !/\[(state\s*:\s*combat|combat\s*:)/i.test(narrationRaw),
       time,
       inventory,
     };
