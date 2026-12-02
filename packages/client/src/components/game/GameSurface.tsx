@@ -314,6 +314,7 @@ import { GameInput } from "./GameInput";
 import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
+import { VOYAGE_FIGHT_WORDS, voyageFightTurn, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
 import { VoyageRulesetPanel, VOYAGE_TRAINING_WORDS, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageGuessCheck, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
@@ -3277,7 +3278,12 @@ function GameSurfaceComponent({
   const gameRuleset = useGameRuleset(chatMeta);
   // Fork voyage-ui: a ruleset game fights in the story by default (checks, damage and cooldowns on
   // each turn); "battle" keeps the Engine's battle screen. Read through a ref by the turn handlers.
-  const voyageFightMode: "story" | "battle" = chatMeta.voyageFightMode === "battle" ? "battle" : "story";
+  const voyageFightMode: "story" | "story-permadeath" | "battle" =
+    chatMeta.voyageFightMode === "battle"
+      ? "battle"
+      : chatMeta.voyageFightMode === "story-permadeath"
+        ? "story-permadeath"
+        : "story";
   const voyageStoryFightsRef = useRef(false);
   voyageStoryFightsRef.current = gameRuleset.status === "ok" && voyageFightMode === "story";
   // In a game with ruleset items, one of the ruleset's items is offered only when the fight's effects
@@ -12469,12 +12475,15 @@ function GameSurfaceComponent({
   const [voyageCooldowns, setVoyageCooldowns] = useState<Record<string, number>>(
     () => (chatMeta.voyageCooldowns as Record<string, number> | undefined) ?? {},
   );
+  // Story fights: the foe in front of the player, its health and its strong technique's rest.
+  const [voyageFoe, setVoyageFoe] = useState<VoyageFoe | null>(() => (chatMeta.voyageFoe as VoyageFoe | null) ?? null);
   const voyageCooldownsChat = useRef(activeChatId);
   useEffect(() => {
     if (voyageCooldownsChat.current === activeChatId) return;
     voyageCooldownsChat.current = activeChatId;
     setVoyageCooldowns((chatMeta.voyageCooldowns as Record<string, number> | undefined) ?? {});
-  }, [activeChatId, chatMeta.voyageCooldowns]);
+    setVoyageFoe((chatMeta.voyageFoe as VoyageFoe | null) ?? null);
+  }, [activeChatId, chatMeta.voyageCooldowns, chatMeta.voyageFoe]);
   const [voyageCheckDifficulty, setVoyageCheckDifficulty] = useState<string>("auto");
   const handleSendWithVoyageCheck = useCallback(
     async (
@@ -12549,7 +12558,9 @@ function GameSurfaceComponent({
       const stepIndex = Math.max(0, baseIndex - Math.floor((check.bonus ?? 0) / 3));
       const difficulty = ladder[stepIndex]?.label ?? chosenDifficulty;
       let outcomeLine = "";
-      let voyagePendingHarm: { share: number } | null = null;
+      let voyagePendingHarm: { amount: number; foe: string } | null = null;
+      let nextFoe: VoyageFoe | null = voyageFoe;
+      let fightQi = 0;
       try {
         const { result } = await skillCheck.mutateAsync({ chatId: activeChatId, skill: check.skillLabel, difficulty });
         setPendingSkillChecks((pending) => [...pending, result]);
@@ -12558,22 +12569,47 @@ function GameSurfaceComponent({
         outcomeLine = `\n\n[Check already rolled: ${check.source ? `${check.source} (${check.skillLabel})` : check.skillLabel} against ${difficulty}. Outcome: ${band}.${bandText ? ` ${bandText}` : ""} Narrate exactly this outcome; do not roll again.]`;
         if (resting > 0)
           outcomeLine += `\n[${guessed.source} is still recovering (${resting} turn${resting === 1 ? "" : "s"}); the move was made with plain ${check.skillLabel}, without the technique.]`;
-        // Story fights: a fumbled or costly move in a fight lets the foe land a blow. The harm grows
-        // with the band, the task's difficulty (how strong the foe is) and the game's difficulty.
+        // Story fights (Voyage resolves before it narrates): the band decides who lands a blow. A
+        // good band hurts the foe, a poor one lets it answer; its heavy blows need its strong
+        // technique, which rests like the player's. Health, damage and the win are the game's numbers.
+        const scene = (latestAssistantMsg?.content ?? "").slice(-800);
         const fighting =
-          voyageStoryFightsRef.current &&
-          /\b(attack|strike|slash|stab|cut|punch|kick|parry|dodge|block|fight|duel|beast|enemy|foe|charges?|lunges?|claws?|fangs?)\b/i.test(
-            `${message} ${(latestAssistantMsg?.content ?? "").slice(-800)}`,
-          );
-        const harmShare = /critical failure/i.test(band) ? 0.25 : /^failure$/i.test(band) ? 0.15 : /mixed/i.test(band) ? 0.08 : 0;
-        if (fighting && harmShare > 0) {
+          voyageStoryFightsRef.current && (!!voyageFoe || VOYAGE_FIGHT_WORDS.test(`${message} ${scene}`));
+        const fightPlayer = partyMembers.find((member) => member.id.startsWith("persona:"));
+        const fightSheet = rulesetSheetFor(fightPlayer?.id ?? partyMembers[0]?.id);
+        const healthNow =
+          fightSheet?.status === "ok" && fightSheet.envelope
+            ? readRulesetLive(definition, fightSheet.envelope.build, fightSheet.live, fightSheet.items).pools.find(
+                (p) => p.key === "health",
+              )
+            : undefined;
+        if (fighting && healthNow) {
           const normalIndex = Math.max(0, ladder.findIndex((step) => step.label.toLowerCase() === "normal"));
           const rungMult = Math.max(0.6, 1 + 0.2 * (baseIndex - normalIndex));
           const gameDifficulty = String(
             (chatMeta.gameSetupConfig as Record<string, unknown> | undefined)?.difficulty ?? "normal",
-          ) as keyof typeof ENEMY_DAMAGE_MULTIPLIERS;
-          const gameMult = ENEMY_DAMAGE_MULTIPLIERS[gameDifficulty] ?? 1;
-          voyagePendingHarm = { share: harmShare * rungMult * gameMult };
+          );
+          const gameMult =
+            ENEMY_DAMAGE_MULTIPLIERS[gameDifficulty as keyof typeof ENEMY_DAMAGE_MULTIPLIERS] ?? 1;
+          const foe =
+            voyageFoe ??
+            voyageNewFoe(ladder[baseIndex]?.label ?? chosenDifficulty, `${scene} ${message}`, healthNow.max, gameDifficulty);
+          if (!voyageFoe)
+            outcomeLine += `\n[A fight begins: ${foe.name}, a ${foe.tier} foe with ${foe.maxHp} health.]`;
+          const turn = voyageFightTurn({
+            foe,
+            band,
+            techniquePower: resting > 0 ? 0 : (check.bonus ?? 0),
+            playerMax: healthNow.max,
+            harmMult: rungMult * gameMult,
+          });
+          nextFoe = turn.foe;
+          fightQi = turn.qiReward;
+          if (turn.lines.length > 0) outcomeLine += `\n[${turn.lines.join(" ")} Do not change these numbers.]`;
+          if (turn.playerDamage > 0) voyagePendingHarm = { amount: turn.playerDamage, foe: foe.name };
+        } else if (voyageFoe) {
+          // No fight in the words or the scene for three turns: the foe has gone.
+          nextFoe = voyageFoe.idle >= 2 ? null : { ...voyageFoe, idle: voyageFoe.idle + 1 };
         }
         // Skill practice by band, the way Voyage pays skill XP on every use.
         const gain = /critical success/i.test(band) ? 12 : /great/i.test(band) ? 9 : result.success ? 6 : 3;
@@ -12595,9 +12631,23 @@ function GameSurfaceComponent({
           if (voyagePendingHarm) {
             const health = readRulesetLive(definition, build, sheet.live, sheet.items).pools.find((p) => p.key === "health");
             if (health) {
-              const amount = Math.max(1, Math.round(health.max * voyagePendingHarm.share));
+              const amount = voyagePendingHarm.amount;
+              const left = Math.max(0, health.value - amount);
               ops.push({ op: "damage", pool: "health", amount });
-              outcomeLine += `\n[The foe answers the opening: you take ${amount} damage (Health ${Math.max(0, health.value - amount)}/${health.max}). Describe the wound; do not change the number.]`;
+              outcomeLine += `\n[${voyagePendingHarm.foe} answers the opening: you take ${amount} damage (Health ${left}/${health.max}). Describe the wound; do not change the number.]`;
+              if (left <= 0) {
+                // Defeat. Voyage's default: a knockout, not a death. With permadeath the story ends.
+                nextFoe = null;
+                if (voyageFightMode === "story-permadeath") {
+                  outcomeLine += `\n[Defeat: the character dies here. Narrate the death and the end of this story; do not save them.]`;
+                } else {
+                  const back = Math.max(1, Math.round(health.max * 0.3));
+                  ops.push({ op: "restore", pool: "health", amount: back });
+                  ops.push({ op: "track", track: "breakthrough", by: -10 });
+                  outcomeLine += `\n[Defeat: the character collapses and is knocked out, not killed. Narrate waking later somewhere safe nearby with ${back}/${health.max} Health, having lost something small (a few spirit stones or a minor item, your choice). The foe is gone for now.]`;
+                  toast.error(`Knocked out by ${voyagePendingHarm.foe}. You wake with ${back} Health.`);
+                }
+              }
             }
           }
           let live = sheet.live;
@@ -12611,7 +12661,9 @@ function GameSurfaceComponent({
           const won = result.success && !/mixed/i.test(band);
           const base = cultivating
             ? /critical success/i.test(band) ? 22 : /great/i.test(band) ? 18 : won ? 14 : /mixed/i.test(band) ? 8 : 3
-            : fighting && won
+            : fightQi > 0
+              ? fightQi
+              : fighting && won
               ? /critical success/i.test(band) ? 7 : /great/i.test(band) ? 5 : 3
               : won && /great|critical success/i.test(band)
                 ? 2
@@ -12638,6 +12690,10 @@ function GameSurfaceComponent({
       } catch (error) {
         console.warn("[voyage-check] Could not roll the action's check", error);
       }
+      if (nextFoe !== voyageFoe) {
+        setVoyageFoe(nextFoe);
+        void api.patch(`/chats/${activeChatId}/metadata`, { voyageFoe: nextFoe }).catch(() => undefined);
+      }
       return handleSendGameTurn(`${message}${outcomeLine}`, attachments, options);
     },
     [
@@ -12653,6 +12709,8 @@ function GameSurfaceComponent({
       latestAssistantMsg,
       voyageCooldowns,
       chatMeta.gameSetupConfig,
+      voyageFoe,
+      voyageFightMode,
     ],
   );
 
@@ -15629,8 +15687,17 @@ function GameSurfaceComponent({
                                     className="rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-white/85 outline-none"
                                   >
                                     <option value="story">Fights: in the story</option>
+                                    <option value="story-permadeath">Fights: in the story, permadeath</option>
                                     <option value="battle">Fights: battle screen</option>
                                   </select>
+                                  {voyageFoe && voyageFightMode !== "battle" && (
+                                    <span
+                                      title={`${voyageFoe.tier} foe${voyageFoe.strongRest > 0 ? `, strong technique resting ${voyageFoe.strongRest}` : ""}`}
+                                      className="rounded-full border border-rose-400/30 bg-rose-500/15 px-2 py-0.5 text-rose-100"
+                                    >
+                                      {voyageFoe.name} {voyageFoe.hp}/{voyageFoe.maxHp}
+                                    </span>
+                                  )}
                                 </div>
                               )}
                               <GameInput
