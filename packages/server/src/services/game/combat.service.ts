@@ -51,6 +51,8 @@ export interface CombatantStats extends CombatAttackTraits {
   element?: string;
   /** Current elemental aura on this combatant */
   elementAura?: ElementAura | null;
+  /** Ruleset outcome bands apply to this combatant's attacks (set by the ruleset bridge). */
+  outcomeBands?: true;
 }
 
 export interface StatusEffect {
@@ -106,6 +108,10 @@ export interface AttackResult {
   finalDamage: number;
   isCritical: boolean;
   isMiss: boolean;
+  /** Outcome-band label when the attacker uses ruleset resolution bands. */
+  band?: string;
+  /** HP the attacker lost to a Critical Failure backlash. */
+  backlash?: number;
   remainingHp: number;
   isKo: boolean;
   /** True when the action restored HP instead of damaging the target */
@@ -256,7 +262,9 @@ function resolveSkillAction(
     element: skill.element || attacker.element,
   };
   const result = resolveAttack(skilledAttacker, target, difficulty, elementPreset, weather);
-  if (!result.isMiss && skill.statusEffect) {
+  // The skilled attacker is a copy; carry backlash back to the combatant that acted.
+  if (result.backlash) attacker.hp = Math.max(0, attacker.hp - result.backlash);
+  if (!result.isMiss && result.band !== "Mixed" && skill.statusEffect) {
     applyNamedStatus(target, {
       name: skill.statusEffect,
       modifier: -2,
@@ -465,6 +473,17 @@ export function rollInitiative(combatants: CombatantStats[]): InitiativeEntry[] 
   return entries.sort((a, b) => b.total - a.total);
 }
 
+/** The ruleset's margin bands, with the two natural-roll overrides. */
+function outcomeBandFor(rawAttackD20: number, margin: number): string {
+  if (rawAttackD20 === 1) return "Critical Failure";
+  if (rawAttackD20 === 20 || margin >= 10) return "Critical Success";
+  if (margin >= 5) return "Great Success";
+  if (margin >= 0) return "Success";
+  if (margin >= -4) return "Mixed";
+  if (margin >= -9) return "Failure";
+  return "Critical Failure";
+}
+
 /** Calculate a single attack from attacker against defender. */
 export function resolveAttack(
   attacker: CombatantStats,
@@ -482,11 +501,11 @@ export function resolveAttack(
   const defenseMod = Math.floor(defender.defense / 3);
   const defenseRoll = rollDice("1d20").total + defenseMod;
 
-  // Miss check
-  const isMiss = attackRoll < defenseRoll;
-
-  // Critical hit check (natural 20 or attack roll exceeds defense by 10+)
-  const isCritical = !isMiss && (rawAttackD20 === 20 || attackRoll - defenseRoll >= 10);
+  // Outcome bands are opt-in per attacker; everyone else keeps the classic hit/miss math.
+  const margin = attackRoll - defenseRoll;
+  const band = attacker.outcomeBands ? outcomeBandFor(rawAttackD20, margin) : undefined;
+  const isMiss = band ? band === "Failure" || band === "Critical Failure" : attackRoll < defenseRoll;
+  const isCritical = band ? band === "Critical Success" : !isMiss && (rawAttackD20 === 20 || margin >= 10);
 
   // Damage calculation
   let rawDamage = 0;
@@ -497,7 +516,10 @@ export function resolveAttack(
     const damageDice = rollDice(`${Math.max(1, Math.floor(attacker.level / 2))}d6`).total;
     rawDamage = baseDamage + damageDice;
 
-    if (isCritical) rawDamage = Math.floor(rawDamage * 1.5);
+    if (band === "Critical Success") rawDamage = Math.floor(rawDamage * 1.5);
+    else if (band === "Great Success") rawDamage = Math.floor(rawDamage * 1.25);
+    else if (band === "Mixed") rawDamage = Math.max(1, Math.floor(rawDamage * 0.5));
+    else if (isCritical) rawDamage = Math.floor(rawDamage * 1.5);
   }
 
   // Mitigation from defense
@@ -538,7 +560,7 @@ export function resolveAttack(
       reaction = r;
       finalDamage = applyReactionDamage(finalDamage, r);
       // Apply reaction status effects to defender (dedup: refresh turnsLeft if already present)
-      if (r.appliedEffects.length > 0) {
+      if (r.appliedEffects.length > 0 && band !== "Mixed") {
         if (!defender.statusEffects) defender.statusEffects = [];
         for (const eff of r.appliedEffects) {
           const existing = defender.statusEffects.find((e) => e.name === eff.name);
@@ -552,6 +574,10 @@ export function resolveAttack(
     }
   }
 
+  // A graze always lands for at least one, and a critical failure hurts its attacker.
+  if (band === "Mixed") finalDamage = Math.max(1, finalDamage);
+  const backlash = band === "Critical Failure" ? Math.max(1, Math.floor(attacker.maxHp * 0.05)) : 0;
+  if (backlash > 0) attacker.hp = Math.max(0, attacker.hp - backlash);
   const remainingHp = Math.max(0, defender.hp - finalDamage);
 
   return {
@@ -564,6 +590,8 @@ export function resolveAttack(
     finalDamage,
     isCritical,
     isMiss,
+    ...(band ? { band } : {}),
+    ...(backlash > 0 ? { backlash } : {}),
     remainingHp,
     isKo: remainingHp <= 0,
     reaction,

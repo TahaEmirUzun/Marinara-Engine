@@ -29,7 +29,13 @@ export function GameSkillCheckResult({ result, onDismiss }: GameSkillCheckResult
         animate ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0",
       )}
     >
-      <AnimatedSkillCheckResult result={result} animate onDismiss={onDismiss} className="skill-check-roll--game" />
+      <AnimatedSkillCheckResult
+        result={result}
+        animate
+        bandOnly
+        onDismiss={onDismiss}
+        className="skill-check-roll--game"
+      />
     </div>
   );
 }

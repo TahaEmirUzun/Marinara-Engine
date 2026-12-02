@@ -176,6 +176,7 @@ export function rulesetBattleCatalogIds(definition: RulesetDefinition): string[]
  *  loses an ability it used to offer. */
 function combatantFromSheet(combatant: Combatant, seed: RulesetCombatSeed, skills: CombatSkill[]): Combatant {
   const next: Combatant = { ...combatant, hp: seed.hp };
+  if (seed.outcomeBands) next.outcomeBands = true;
   if (seed.mp !== undefined) next.mp = seed.mp;
   if (seed.maxMp !== undefined) next.maxMp = seed.maxMp;
   if (seed.spellSlots) next.spellSlots = seed.spellSlots;

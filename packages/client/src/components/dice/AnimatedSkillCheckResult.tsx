@@ -10,6 +10,7 @@ interface AnimatedSkillCheckResultProps {
   result: SkillCheckResult;
   accentColor?: string;
   animate?: boolean;
+  bandOnly?: boolean;
   onDismiss?: () => void;
   className?: string;
 }
@@ -33,6 +34,7 @@ export function AnimatedSkillCheckResult({
   result,
   accentColor,
   animate = false,
+  bandOnly = false,
   onDismiss,
   className,
 }: AnimatedSkillCheckResultProps) {
@@ -42,6 +44,30 @@ export function AnimatedSkillCheckResult({
   const rollMode = result.rollMode !== "normal" ? ` · ${result.rollMode}` : "";
   const resolvedAccent = accentColor ?? TONE_ACCENT[tone];
   const style = resolvedAccent ? ({ "--dice-accent": resolvedAccent } as CSSProperties) : undefined;
+
+  if (bandOnly) {
+    return (
+      <div
+        className={cn("skill-check-roll", `skill-check-roll--${tone}`, animate && "is-animating", className)}
+        style={style}
+      >
+        <div className="skill-check-roll-result">
+          <span>{result.skill}</span>
+          <strong>{label}</strong>
+          {onDismiss && (
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="dice-roll-dismiss"
+              aria-label={localizeUi("ui.dice.animateddiceroll.dismissDiceRollResult")}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

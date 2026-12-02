@@ -553,6 +553,7 @@ export const gameRouteCombatRoundBodySchema = z.object({
         })
         .nullable()
         .optional(),
+      outcomeBands: z.literal(true).optional(),
     }),
   ),
   round: z.number().int().min(1),

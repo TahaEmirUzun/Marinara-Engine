@@ -316,6 +316,90 @@ function pillEntry([id, label, summary, rarity, grade, use, cost]) {
   return { id, label, summary, filters: { tier: rarity }, item };
 }
 
+// ── Loot tables: columns are Normal, Hard and Very Hard; layers replace these ids ──
+const LOOT_BANDS = [
+  {
+    id: "mortal_loot",
+    label: "Mortal and Body Tempering foes",
+    rolls: [1, 1, 1],
+    entries: [
+      { coins: "low_stone", weight: [8, 8, 9], count: ["2d6", "1d6", "1d4"] },
+      { item: "armory/qi-gathering-pill", weight: [4, 3, 2], count: 1 },
+      { item: "armory/minor-healing-pill", weight: [2, 1, 1], count: 1 },
+      { item: "armory/iron-sword", weight: [1, 1, 1], count: 1 },
+    ],
+  },
+  {
+    id: "foundation_loot",
+    label: "Qi Condensation and Foundation Establishment foes",
+    rolls: [1, 1, 1],
+    entries: [
+      { coins: "low_stone", weight: [7, 8, 9], count: ["4d8", "2d6", "1d6"] },
+      { item: "armory/qi-gathering-pill", weight: [4, 3, 2], count: [2, 1, 1] },
+      { item: "armory/minor-healing-pill", weight: [3, 2, 1], count: [2, 1, 1] },
+      { item: "armory/spirit-healing-pill", weight: [1, 1, 1], count: 1 },
+      { item: "armory/foundation-pill", weight: [1, 1, 1], count: 1 },
+      { item: "armory/spirit-iron-sword", weight: [1, 1, 1], count: 1 },
+    ],
+  },
+  {
+    id: "core_loot",
+    label: "Core Formation and Nascent Soul foes",
+    rolls: [2, 1, 1],
+    entries: [
+      { coins: "mid_stone", weight: [6, 7, 7], count: ["1d4", 1, "1d4"] },
+      { item: "armory/spirit-healing-pill", weight: [4, 3, 2], count: [2, 1, 1] },
+      { item: "armory/foundation-pill", weight: [3, 2, 1], count: 1 },
+      { item: "armory/spirit-iron-sword", weight: [2, 1, 1], count: 1 },
+      { item: "armory/azure-cloud-robe", weight: [2, 1, 1], count: 1 },
+      { item: "armory/swift-wind-boots", weight: [2, 1, 1], count: 1 },
+      { item: "armory/jade-pendant", weight: [2, 1, 1], count: 1 },
+      { item: "armory/blood-saber", weight: [1, 1, 1], count: 1 },
+      { item: "armory/mountain-armor", weight: [1, 1, 1], count: 1 },
+    ],
+  },
+  {
+    id: "soul_loot",
+    label: "Soul Transformation and Void Refinement foes",
+    rolls: [2, 1, 3],
+    entries: [
+      { coins: "mid_stone", weight: [6, 7, 5], count: ["2d6", "1d6", "3d6"] },
+      { item: "armory/spirit-healing-pill", weight: [4, 3, 5], count: [2, 1, 3] },
+      { item: "armory/blood-saber", weight: [2, 1, 3], count: 1 },
+      { item: "armory/mountain-armor", weight: [2, 1, 3], count: 1 },
+      { item: "armory/heaven-thunder-talisman", weight: [1, 1, 2], count: 1 },
+      { coins: "high_stone", weight: [1, 1, 2], count: 1 },
+    ],
+  },
+  {
+    id: "immortal_loot",
+    label: "Immortal Ascension foes",
+    rolls: [2, 1, 3],
+    entries: [
+      { coins: "high_stone", weight: [4, 5, 3], count: [1, 1, "1d4"] },
+      { coins: "mid_stone", weight: [5, 5, 4], count: ["4d6", "2d6", "6d6"] },
+      { item: "armory/spirit-healing-pill", weight: [3, 2, 4], count: [2, 1, 3] },
+      { item: "armory/blood-saber", weight: [2, 1, 3], count: 1 },
+      { item: "armory/mountain-armor", weight: [2, 1, 3], count: 1 },
+      { item: "armory/heaven-thunder-talisman", weight: [2, 1, 4], count: [1, 1, 2] },
+    ],
+  },
+];
+const lootTablesFor = (mode) =>
+  LOOT_BANDS.map(({ id, label, rolls, entries }) => ({
+    id,
+    label,
+    rolls: rolls[mode],
+    entries: entries.map(({ weight, count, ...entry }) => ({
+      ...entry,
+      weight: Array.isArray(weight) ? weight[mode] : weight,
+      count: Array.isArray(count) ? count[mode] : count,
+    })),
+  }));
+const LOOT_TABLES = lootTablesFor(0);
+const HARD_LOOT_TABLES = lootTablesFor(1);
+const VERY_HARD_LOOT_TABLES = lootTablesFor(2);
+
 // ── A strong model's content file replaces any of the lists above (see world-kit/PROMPT.md) ──
 const contentPath = process.argv[2];
 if (contentPath) {
@@ -559,7 +643,7 @@ const ruleset = {
   gm: {
     checkGuidance: "This is a xianxia cultivation game. When an action's outcome is in doubt, call for a check with the most fitting skill and pick a difficulty from the ladder; a foe or obstacle of a higher realm is at least Very Hard. The Engine rolls and names the band. Narrate exactly that band: Critical Success and Great Success add a bonus, Mixed succeeds with a cost, Failure makes things worse, Critical Failure is a disaster. Never write numbers yourself.",
     sheetGuidance: "The sheets below are authoritative. Realm and stage are the main level: a higher realm is far stronger. Spend Qi when techniques are used, Stamina for exertion, Health for injuries. Raise Breakthrough progress after meditation, pills, epiphanies and hard fights; at 100 call an Qi Control check for a breakthrough, and on success advance the stage, or the realm after stage 9. Move Path affinity when actions fit or betray the chosen path. Give practice to a skill each time it is used well.",
-    worldGuidance: "A cultivation world of sects, clans, spirit beasts and realms from Body Tempering to Immortal Ascension. Treasures are graded Mortal, Spirit, Earth, Immortal and Heaven, each Early, Mid or Late. Spirit stones are the currency of cultivators; mortals use silver.",
+    worldGuidance: "A cultivation world of sects, clans, spirit beasts and realms from Body Tempering to Immortal Ascension. Treasures are graded Mortal, Spirit, Earth, Immortal and Heaven, each Early, Mid or Late. Spirit stones are the currency of cultivators; mortals use silver. When a foe is defeated, use the the loot tag tag to roll its realm-band table: mortal_loot (Mortal, Body Tempering), foundation_loot (Qi Condensation, Foundation Establishment), core_loot (Core Formation, Nascent Soul), soul_loot (Soul Transformation, Void Refinement), or immortal_loot (Immortal Ascension); add nothing beyond the roll. On Hard and Very Hard, foes hit harder and drain more qi and stamina, and stronger foes press both advantages, so narrate that pressure without inventing extra numbers.",
     sheetSummary: {
       fields: ["realm", "stage", "spirit_root", "path"],
       derived: ["attack_power", "defense"],
@@ -619,6 +703,7 @@ const ruleset = {
         ],
       },
     ],
+    lootTables: LOOT_TABLES,
     startingGear: KITS,
   },
   catalogs: [
@@ -719,7 +804,8 @@ const ruleset = {
       label: "Hard",
       summary: "Harder checks, heavier losses, rewards only from worthy foes.",
       conflicts: ["very_hard"],
-      gm: { guidance: "Hard mode: failures cost more (injuries, lost items, lost stones). Rewards from weaker foes are small; rewards from stronger foes are generous." },
+      gm: { guidance: "Hard mode: failures cost more (injuries, lost items, lost stones). Rewards from weaker foes are small; rewards from stronger foes are generous. Hard foes hit harder and drain more qi and stamina, and stronger foes press both advantages. After a victory, use the the loot tag tag with the table matching the defeated foe's realm band; the Hard tables are slightly stingier, so add nothing beyond the roll." },
+      items: { lootTables: HARD_LOOT_TABLES },
       difficultyLadder: [
         { label: "Trivial", dc: 7 },
         { label: "Easy", dc: 10 },
@@ -735,7 +821,8 @@ const ruleset = {
       label: "Very Hard",
       summary: "Brutal checks, harsh losses, rewards scale sharply with the foe's realm.",
       conflicts: ["hard"],
-      gm: { guidance: "Very Hard mode: every failure has a lasting cost and a Critical Failure can cripple cultivation. Foes below the character's realm give almost nothing; foes above it give rare treasures." },
+      gm: { guidance: "Very Hard mode: every failure has a lasting cost and a Critical Failure can cripple cultivation. Foes below the character's realm give almost nothing; foes above it give rare treasures. Very Hard foes hit harder and drain more qi and stamina than Hard foes, and stronger foes press both advantages. Use the the loot tag tag with the defeated foe's realm-band table: weak foes yield little, while strong foes use richer tables and are worth the risk; add nothing beyond the roll." },
+      items: { lootTables: VERY_HARD_LOOT_TABLES },
       difficultyLadder: [
         { label: "Trivial", dc: 9 },
         { label: "Easy", dc: 12 },

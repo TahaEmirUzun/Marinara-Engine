@@ -134,6 +134,8 @@ export const combatDirectorDirectedCombatantFieldsSchema = z.object({
     .catch(undefined),
   element: z.string().max(100).optional(),
   sprite: z.string().max(3000).optional(),
+  /** Ruleset outcome bands apply to this combatant's attacks (set by the ruleset bridge). */
+  outcomeBands: z.literal(true).optional(),
 });
 
 export const combatDirectorDirectedCombatantSchema = combatDirectorDirectedCombatantFieldsSchema.refine(

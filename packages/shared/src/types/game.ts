@@ -787,6 +787,8 @@ export interface Combatant extends CombatAttackTraits, RulesetEncounterBlueprint
   element?: string;
   /** Current elemental aura applied to this combatant */
   elementAura?: { element: string; gauge: number; sourceId: string } | null;
+  /** Ruleset outcome bands apply to this combatant's attacks. */
+  outcomeBands?: true;
   /** Tactical-combat class hint (fighter/knight/rogue/archer/mage/healer). Classic combat ignores this. */
   combatClass?: string;
   /** Tactical traversal rule. Classic combat ignores this; missing means walk. */

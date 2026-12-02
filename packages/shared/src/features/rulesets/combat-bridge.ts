@@ -41,6 +41,8 @@ export interface RulesetCombatSeed {
   /** The Engine's own maximum, carried through untouched. It is the scale the share was taken
    *  against, and the one the write-back converts back from. */
   maxHp: number;
+  /** Present when this ruleset resolves attacks through `resolution.outcomes` bands. */
+  outcomeBands?: true;
   /** Sheet scale: the health pool when the fight began, and the maximum it is measured against. */
   sheetHp: number;
   sheetMaxHp: number;
@@ -273,6 +275,8 @@ export function seedCombatantFromSheet(
     sheetHp: health.value,
     sheetMaxHp: health.max,
   };
+  const outcomes = definition.resolution?.outcomes;
+  if (outcomes && Object.keys(outcomes).length > 0) seed.outcomeBands = true;
   const energy = battle.energy ? livePool(live, battle.energy.pool) : undefined;
   if (energy) {
     seed.mp = energy.value;
