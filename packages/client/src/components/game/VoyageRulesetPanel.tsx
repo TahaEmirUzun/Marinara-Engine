@@ -1030,6 +1030,16 @@ export async function voyageApplyTraining(
     const per = Math.max(3, 8 + (aligned.has(id) ? 6 : 0) + Math.max(0, affinity) - tierIndex * 2);
     const gain = Math.round(per * weight * scale);
     if (gain < 1) continue;
+    const name0 = skills.find((k) => k.id === id)?.label ?? id;
+    // Marinara keeps no practice on an untrained skill: a real session of it (trained or named,
+    // not just worked on the side) opens it at the first rank instead.
+    if (tierIndex === 0) {
+      if (weight >= 0.6 && gain >= 6 && tiers.length > 1) {
+        raised[id] = tiers[1]!.id;
+        parts.push(`${name0} learned (${tiers[1]!.label})`);
+      }
+      continue;
+    }
     const next = (resolved.progress?.[id] ?? 0) + gain;
     const rankUp = next >= 99 && tierIndex < tiers.length - 1;
     ops.push({ op: "practice", skill: id, to: rankUp ? 0 : Math.min(99, next) });
