@@ -8513,7 +8513,12 @@ function GameSurfaceComponent({
         void ensurePlaceBackgroundRef.current?.(chatId, target ?? current);
         void queryClient.invalidateQueries({ queryKey: chatKeys.detail(chatId) });
         // The Game Master told a fight but never started one: offer it, as the Combat button does.
-        if (result.fightStarted && useGameModeStore.getState().gameState !== "combat")
+        // Story fights are fought in the narration, so the battle screen is not offered then.
+        if (
+          result.fightStarted &&
+          !voyageStoryFightsRef.current &&
+          useGameModeStore.getState().gameState !== "combat"
+        )
           void handleRequestManualCombatStartRef.current?.();
       })
       .catch(() => {
