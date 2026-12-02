@@ -958,7 +958,7 @@ const TRAINING_SIDE: Record<string, Record<string, number>> = {
 };
 
 /** Words that make a message a training session rather than an action. */
-export const VOYAGE_TRAINING_WORDS = /\b(train|practi[cs]e|drill|spar|exercis|hone|rehears|study|studie)\w*/i;
+export const VOYAGE_TRAINING_WORDS = /\b(train(s|ed|ing)?|practi[cs](e|es|ed|ing)|drill(s|ed|ing)?|spar(s|red|ring)?|exercis(e|es|ed|ing)|hon(e|es|ed|ing)|rehears(e|es|ed|ing)|stud(y|ies|ied|ying))\b/i;
 
 /** How long and how hard the session was, from its words: "all evening" counts more than "briefly",
  *  "until I collapse" more than an easy round. */
