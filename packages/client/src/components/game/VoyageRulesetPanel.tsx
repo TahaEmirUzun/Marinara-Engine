@@ -919,6 +919,12 @@ export function voyageBreakthroughStep(
 ): VoyageCultivationStep {
   const st = cultivationState(definition, build, live, items);
   if (!st.track) return { ops: [] };
+  // A breakthrough is tried from a full bar at stage 9; before that the attempt only steadies the qi.
+  if (st.stage < 9 || st.track.value < st.track.max)
+    return {
+      ops: [],
+      message: `Not ready for a realm breakthrough yet (stage ${st.stage} of 9, ${st.track.value}/${st.track.max} qi): the attempt only steadies the qi.`,
+    };
   if (success && st.realmIndex < st.realms.length - 1) {
     const next = st.realms[st.realmIndex + 1]!;
     return {
@@ -928,9 +934,14 @@ export function voyageBreakthroughStep(
     };
   }
   const health = readRulesetLive(definition, build, live, items).pools.find((p) => p.key === "health");
-  const ops: RulesetSheetOp[] = [{ op: "track", track: "breakthrough", by: -Math.round(st.track.value / 3) }];
+  // A failure costs a quarter of the bar and a wound, not the foundation: harsh enough to prepare
+  // for, mild enough not to send the player back to an older save.
+  const ops: RulesetSheetOp[] = [{ op: "track", track: "breakthrough", by: -Math.round(st.track.value / 4) }];
   if (health) ops.push({ op: "damage", pool: "health", amount: Math.max(1, Math.round(health.max * 0.1)) });
-  return { ops, message: "Qi deviation: the breakthrough fails and your meridians are hurt." };
+  return {
+    ops,
+    message: "Qi deviation: the breakthrough fails, a quarter of the gathered qi scatters and your meridians are hurt. The next attempt comes easier.",
+  };
 }
 
 export const VOYAGE_TRAIN_COST = 8;

@@ -12549,7 +12549,12 @@ function GameSurfaceComponent({
       // the bare skill, with no bonus and no cost.
       const cooldowns: Record<string, number> = {};
       for (const [name, turns] of Object.entries(voyageCooldowns)) if (turns > 1) cooldowns[name] = turns - 1;
-      const guessed = picked ?? voyageGuessCheck(message, skills);
+      // "I attempt a breakthrough" written out is the Attempt button.
+      const typedBreakthrough =
+        !picked && /\b(attempt|try|force|begin|start)\w*\b[^.]{0,40}\bbreak ?through\b|\bbreak through to\b/i.test(message)
+          ? ({ skill: "qi_control", skillLabel: "Qi Control", source: "Breakthrough" } as VoyageCheckPick)
+          : null;
+      const guessed = picked ?? typedBreakthrough ?? voyageGuessCheck(message, skills);
       if (!guessed) {
         if (Object.keys(voyageCooldowns).length > 0) {
           setVoyageCooldowns(cooldowns);
@@ -12573,10 +12578,39 @@ function GameSurfaceComponent({
         voyageCheckDifficulty === "auto"
           ? (voyageGuessDifficulty(ladder, message, latestAssistantMsg?.content) ?? "Normal")
           : voyageCheckDifficulty;
-      const baseIndex = Math.max(
+      let baseIndex = Math.max(
         0,
         ladder.findIndex((step) => step.label.toLowerCase() === chosenDifficulty.toLowerCase()),
       );
+      // A realm breakthrough (as in Tale of Immortal and Immortal Taoists): every second realm is a
+      // rung harder; a breakthrough pill, a qi-rich place and each earlier failure (up to two) make it
+      // a rung easier. The pill is used up by the attempt.
+      let breakthroughPrep = "";
+      if (check.source === "Breakthrough") {
+        const normalIndex = Math.max(0, ladder.findIndex((step) => step.label.toLowerCase() === "normal"));
+        const btPlayer = partyMembers.find((member) => member.id.startsWith("persona:"));
+        const btSheet = rulesetSheetFor(btPlayer?.id ?? partyMembers[0]?.id);
+        const realm = (btSheet?.status === "ok" ? btSheet.envelope?.build : undefined) as
+          | { fields?: Record<string, unknown> }
+          | undefined;
+        const realmIndex = voyageRealmIndex(definition, realm?.fields?.realm);
+        const prep: string[] = [];
+        const pill = inventoryItemsRef.current.find((stack) =>
+          /breakthrough|foundation establishment pill|core formation pill|nascent soul pill|tribulation/i.test(stack.name),
+        );
+        if (pill) {
+          const [used] = await commitInventory([{ op: "take", name: pill.name, count: 1, as: "used" }]).catch(() => []);
+          if (used?.ok) prep.push(`a ${pill.name} (used up)`);
+        }
+        if (/\b(spirit vein|spirit spring|cultivation chamber|meditation chamber|secluded|closed-door|qi-rich|spirit array|gathering array|sacred ground)\b/i.test(`${message} ${(latestAssistantMsg?.content ?? "").slice(-800)}`))
+          prep.push("a qi-rich place");
+        const fails = Math.min(2, Number(chatMeta.voyageBreakthroughFails ?? 0) || 0);
+        if (fails > 0) prep.push(`what ${fails === 1 ? "an earlier failure" : "earlier failures"} taught`);
+        const helps = prep.length - (fails > 0 ? 1 : 0) + fails;
+        baseIndex = Math.max(1, Math.min(ladder.length - 1, normalIndex + Math.floor(realmIndex / 2) - helps));
+        breakthroughPrep = prep.length ? ` Helped by ${prep.join(", ")}.` : " Unprepared: no pill, no qi-rich place.";
+        if (prep.length) toast.info(`Breakthrough helped by ${prep.join(", ")}.`);
+      }
       // A technique's power makes the same task easier: a step down for every three points.
       const stepIndex = Math.max(0, baseIndex - Math.floor((check.bonus ?? 0) / 3));
       const difficulty = ladder[stepIndex]?.label ?? chosenDifficulty;
@@ -12589,7 +12623,7 @@ function GameSurfaceComponent({
         setPendingSkillChecks((pending) => [...pending, result]);
         const band = result.outcome ?? (result.success ? "Success" : "Failure");
         const bandText = definition.resolution.outcomes?.tiers.find((tier) => tier.label === band)?.text;
-        outcomeLine = `\n\n[Check already rolled: ${check.source ? `${check.source} (${check.skillLabel})` : check.skillLabel} against ${difficulty}. Outcome: ${band}.${bandText ? ` ${bandText}` : ""} Narrate exactly this outcome; do not roll again.]`;
+        outcomeLine = `\n\n[Check already rolled: ${check.source ? `${check.source} (${check.skillLabel})` : check.skillLabel} against ${difficulty}. Outcome: ${band}.${bandText ? ` ${bandText}` : ""}${breakthroughPrep} Narrate exactly this outcome; do not roll again.]`;
         if (resting > 0)
           outcomeLine += `\n[${guessed.source} is still recovering (${resting} turn${resting === 1 ? "" : "s"}); the move was made with plain ${check.skillLabel}, without the technique.]`;
         // Story fights (Voyage resolves before it narrates): the band decides who lands a blow. A
@@ -12728,6 +12762,11 @@ function GameSurfaceComponent({
             const changed = step.fields as Record<string, string | number | boolean>;
             await sheet.onEnvelopeSave({ ...sheet.envelope, build: { ...build, fields: { ...fields, ...changed } } });
           }
+          if (check.source === "Breakthrough" && step.ops.length > 0) {
+            // Each failure teaches: the next attempt is a rung easier (up to two); success clears it.
+            const fails = step.fields ? 0 : (Number(chatMeta.voyageBreakthroughFails ?? 0) || 0) + 1;
+            void api.patch(`/chats/${activeChatId}/metadata`, { voyageBreakthroughFails: fails }).catch(() => undefined);
+          }
           if (step.message) {
             if (step.fields || check.source === "Breakthrough") toast.success(step.message);
             outcomeLine += `\n[Cultivation: ${step.message} Mention it briefly; do not change the numbers.]`;
@@ -12758,6 +12797,8 @@ function GameSurfaceComponent({
       voyageFoe,
       voyageFightMode,
       sendInventory,
+      commitInventory,
+      chatMeta.voyageBreakthroughFails,
     ],
   );
 

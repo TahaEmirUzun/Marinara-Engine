@@ -42,7 +42,7 @@ Keep every `id` lowercase with letters, digits and `-` (items, techniques, origi
   - `stats.attack` (weapons) and `stats.guard` (armor) stay inside the tier caps: Mortal 5 / 4, Spirit 10 / 8, Earth 18 / 16, Immortal 32 / 28, Heaven 60 / 50. Within a tier, late grade is stronger than early.
   - `worn` is `{ "skills": ["<skill id>"], "flat": N }`, where N is at most 2 (Mortal), 3 (Spirit), 4 (Earth), 6 (Immortal) or 9 (Heaven).
   - `cost` is in low-grade spirit stones and grows about tenfold per tier.
-- `pills`: **at least 15** consumables across tiers. `use` is `{ "kind": "heal", "amount": { "dice": "2d8" } }`, `{ "restore": { "pool": "qi", "amount": { "dice": "2d6" } } }` or `null` for breakthrough aids.
+- `pills`: **at least 15** consumables across tiers. `use` is `{ "kind": "heal", "amount": { "dice": "2d8" } }`, `{ "restore": { "pool": "qi", "amount": { "dice": "2d6" } } }` or `null` for breakthrough aids. Include one breakthrough aid per major realm, and put **"Breakthrough"** or the realm's own name plus "Pill" in its label (for example "Core Formation Pill", "Nascent Soul Breakthrough Elixir"): the game finds and uses such a pill on a realm breakthrough attempt, making it a rung easier.
 - `startingKits`: one per origin, same shape as the example. Lines name items as `"armory/<item id>"`. `equip: true` puts the item on. Coins use the unit `low_stone`, `mid_stone`, `copper` or `tael`.
 
 Variety matters more than balance. Give items and techniques names, looks and quirks that belong to this world's sects, regions and history.
