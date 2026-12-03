@@ -10028,6 +10028,14 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       }));
     const playerName =
       typeof body.playerName === "string" && body.playerName.trim() ? body.playerName.trim() : "the player";
+    // Fork voyage-ui: the ruleset, read once: the skills the player has not learned yet go to the
+    // keeper, so one taught in the story can open; a technique found goes on the sheet.
+    const pinnedRuleset =
+      meta.gameRuleset != null ? resolveGameRuleset(meta, await loadRulesetRegistry(app.db)) : null;
+    const unlearnedSkills =
+      pinnedRuleset?.status === "ok"
+        ? voyageUnlearnedSkills(pinnedRuleset.definition, meta.gameCharacterCards, playerName)
+        : [];
     const ctx: KeeperContext = {
       playerName,
       playerAction,
@@ -10036,6 +10044,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       quests,
       location,
       places,
+      ...(unlearnedSkills.length ? { unlearnedSkills } : {}),
     };
     // The keeper runs on the game's own (local) model unless a connection is chosen for it: a free cloud
     // model set for scene analysis has a small daily request budget, which the keeper would halve.
@@ -10108,12 +10117,10 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
     let questOut: { name: string; objective: string | null; status: string } | null = null;
     let xpOut: { name: string; xp: number; level: number } | null = null;
     let techniqueOut: string | null = null;
+    let skillOut: string | null = null;
     const time = report.minutesPassed > 0 ? advanceGameTime(meta.gameTime as never, report.minutesPassed) : null;
     // Fork voyage-ui: a technique found in the story goes on the player's sheet as discovered (locked).
-    const pinnedForTechnique =
-      report.techniqueFound && meta.gameRuleset != null
-        ? resolveGameRuleset(meta, await loadRulesetRegistry(app.db))
-        : null;
+    const pinnedForTechnique = report.techniqueFound ? pinnedRuleset : null;
     await chats.patchMetadata(
       chatId,
       (current) => {
@@ -10216,6 +10223,19 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
             techniqueOut = discovered.name;
           }
         }
+        // A skill taught in the story opens at the first rank; one already learned is left alone.
+        if (report.skillLearned && pinnedRuleset?.status === "ok") {
+          const learned = voyageLearnSkill(
+            pinnedRuleset.definition,
+            (patch.gameCharacterCards ?? current.gameCharacterCards) as unknown,
+            playerName,
+            report.skillLearned,
+          );
+          if (learned) {
+            patch.gameCharacterCards = learned.cards;
+            skillOut = learned.name;
+          }
+        }
         return patch;
       },
       { touchUpdatedAt: false },
@@ -10224,6 +10244,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
     return {
       xp: xpOut,
       technique: techniqueOut,
+      skill: skillOut,
       gained: applied.gained,
       lost: applied.lost,
       quest: questOut,
@@ -17148,6 +17169,55 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
 /** Fork voyage-ui: puts a technique the story handed the player on their sheet's `discovered` list,
  *  as a catalog technique when the ruleset lists one by that name, else as a new one at the player's
  *  realm. Returns the cards to save and the name, or null when nothing changed. */
+type VoyageSkillDefinition = {
+  sheet: { skills?: Array<{ id: string; label: string }>; builder?: { tier?: string } };
+  resolution: { proficiencyTiers?: Array<{ id: string; label?: string }> };
+};
+
+function voyagePlayerCard(rawCards: unknown, playerName: string) {
+  const cards = Array.isArray(rawCards) ? (rawCards as Array<Record<string, unknown>>) : [];
+  const key = normalizeCharacterLookupName(playerName);
+  const player =
+    cards.find((card) => normalizeCharacterLookupName(String(card.name ?? "")) === key && card.rulesetSheet) ??
+    cards.find((card) => card.rulesetSheet);
+  return { cards, player };
+}
+
+/** Skills on the player's sheet still at the first (untrained) rank, by label. */
+function voyageUnlearnedSkills(definition: VoyageSkillDefinition, rawCards: unknown, playerName: string): string[] {
+  const { player } = voyagePlayerCard(rawCards, playerName);
+  const build = (player?.rulesetSheet as { build?: { skills?: Record<string, string> } } | undefined)?.build;
+  if (!build) return [];
+  const untrained = definition.resolution.proficiencyTiers?.[0]?.id;
+  return (definition.sheet.skills ?? [])
+    .filter((skill) => !build.skills?.[skill.id] || build.skills[skill.id] === untrained)
+    .map((skill) => skill.label);
+}
+
+/** Open an unlearned skill at the first rank above untrained (the builder's rank). */
+function voyageLearnSkill(
+  definition: VoyageSkillDefinition,
+  rawCards: unknown,
+  playerName: string,
+  label: string,
+): { cards: Array<Record<string, unknown>>; name: string } | null {
+  const { cards, player } = voyagePlayerCard(rawCards, playerName);
+  const sheet = player?.rulesetSheet as { build?: { skills?: Record<string, string> } } | undefined;
+  if (!player || !sheet?.build) return null;
+  const skill = (definition.sheet.skills ?? []).find((one) => one.label.toLowerCase() === label.toLowerCase());
+  const tiers = definition.resolution.proficiencyTiers ?? [];
+  const untrained = tiers[0]?.id;
+  const opening = definition.sheet.builder?.tier ?? tiers[1]?.id;
+  if (!skill || !opening) return null;
+  const current = sheet.build.skills?.[skill.id];
+  if (current && current !== untrained) return null;
+  const next = {
+    ...player,
+    rulesetSheet: { ...sheet, build: { ...sheet.build, skills: { ...(sheet.build.skills ?? {}), [skill.id]: opening } } },
+  };
+  return { cards: cards.map((card) => (card === player ? next : card)), name: skill.label };
+}
+
 function voyageDiscoverTechnique(
   definition: { catalogs?: Array<{ id: string; entries?: unknown[] }>; sheet: { lists: Array<{ id: string }> } },
   rawCards: unknown,

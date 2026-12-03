@@ -18,6 +18,8 @@ export interface KeeperContext {
   /** Where the party is, and the places of the world map by name. */
   location: string | null;
   places: string[];
+  /** Fork voyage-ui: skills of the player's sheet they have not learned yet, by name. */
+  unlearnedSkills?: string[];
 }
 
 export interface KeeperReport {
@@ -37,6 +39,8 @@ export interface KeeperReport {
   minutesPassed: number;
   /** A technique, martial art or manual the player clearly obtained or was taught this turn. */
   techniqueFound: string | null;
+  /** One of the unlearned skills the player was clearly taught or picked up this turn. */
+  skillLearned: string | null;
   /** A real fight broke out in this turn and is not over yet. */
   fightStarted: boolean;
 }
@@ -49,18 +53,18 @@ const KEEPER_EXAMPLES = [
   "EXAMPLE",
   "PLAYER ACTION: I give the gate guard the Iron Key, buy a healing pill from the merchant for 20 coins, then walk to the inn.",
   "NARRATOR REPLY: The guard pockets the Iron Key with a nod. The merchant hands you a Healing Pill. Soon you push open the door of the Drunken Crane Inn, where a bandit leaps at you with a knife!",
-  'ANSWER: {"items_gained":[{"name":"Healing Pill","count":1}],"items_lost":[{"name":"Iron Key","count":1},{"name":"Coins","count":20}],"quest":null,"objective_done":false,"arrived_at":"Drunken Crane Inn","fight_started":true,"minutes_passed":30,"technique_found":null}',
+  'ANSWER: {"items_gained":[{"name":"Healing Pill","count":1}],"items_lost":[{"name":"Iron Key","count":1},{"name":"Coins","count":20}],"quest":null,"objective_done":false,"arrived_at":"Drunken Crane Inn","fight_started":true,"minutes_passed":30,"technique_found":null,"skill_learned":null}',
   "",
   "EXAMPLE",
   "PLAYER ACTION: I search the shrine for the lost scroll the elder asked for.",
   "NARRATOR REPLY: Behind the altar you find the Lost Scroll, sealed with wax. You tuck it away and start back toward the village.",
   "(Quest listed: Find the Lost Scroll: Search the old shrine)",
-  'ANSWER: {"items_gained":[{"name":"Lost Scroll","count":1}],"items_lost":[],"quest":{"name":"Find the Lost Scroll","objective":"Bring the scroll back to the elder","status":"progress","giver":"Elder Mo","location":"Scripture Hall","reward":"50 contribution points"},"objective_done":true,"arrived_at":null,"fight_started":false,"minutes_passed":20,"technique_found":null}',
+  'ANSWER: {"items_gained":[{"name":"Lost Scroll","count":1}],"items_lost":[],"quest":{"name":"Find the Lost Scroll","objective":"Bring the scroll back to the elder","status":"progress","giver":"Elder Mo","location":"Scripture Hall","reward":"50 contribution points"},"objective_done":true,"arrived_at":null,"fight_started":false,"minutes_passed":20,"technique_found":null,"skill_learned":null}',
   "",
   "EXAMPLE",
   "PLAYER ACTION: I look around the courtyard and ask the guard about the weather.",
   'NARRATOR REPLY: The guard shrugs. "Rain by nightfall," he says, glancing at the grey sky over the courtyard.',
-  'ANSWER: {"items_gained":[],"items_lost":[],"quest":null,"objective_done":false,"arrived_at":null,"fight_started":false,"minutes_passed":5,"technique_found":null}',
+  'ANSWER: {"items_gained":[],"items_lost":[],"quest":null,"objective_done":false,"arrived_at":null,"fight_started":false,"minutes_passed":5,"technique_found":null,"skill_learned":null}',
 ].join("\n");
 
 export function buildKeeperMessages(ctx: KeeperContext): Array<{ role: "system" | "user"; content: string }> {
@@ -85,6 +89,7 @@ export function buildKeeperMessages(ctx: KeeperContext): Array<{ role: "system" 
     "- fight_started: true only if a real fight broke out in this turn (someone attacked, or the player attacked) and it is not over by the end of the reply. A threat, a challenge or a spar only talked about is false.",
     "- minutes_passed: how much in-world time this turn took, in minutes (a short talk 5, a lesson 60, a journey 120, a night's sleep 480).",
     "- technique_found: the name of a martial art, technique or cultivation method the player character clearly obtained (a manual picked up, a scroll found) or was taught in this turn, otherwise null.",
+    "- skill_learned: only if UNLEARNED SKILLS lists one, the exact name of one of those skills the player character was clearly taught (an elder shows them herb lore), studied from a book, or plainly learned by doing in this turn, otherwise null. Never a skill only mentioned or wished for.",
     "When unsure, leave it out. Reply with the JSON object only.",
     "",
     KEEPER_EXAMPLES,
@@ -95,6 +100,7 @@ export function buildKeeperMessages(ctx: KeeperContext): Array<{ role: "system" 
     `ACTIVE QUESTS:\n${quests}`,
     `CURRENT PLACE: ${ctx.location ?? "unknown"}`,
     `PLACES: ${places}`,
+    ...(ctx.unlearnedSkills?.length ? [`UNLEARNED SKILLS: ${ctx.unlearnedSkills.join(" | ")}`] : []),
     "",
     `PLAYER ACTION:\n${clip(ctx.playerAction, 1500)}`,
     "",
@@ -230,6 +236,12 @@ export function readKeeperReport(raw: unknown, ctx: KeeperContext): KeeperReport
       typeof data.technique_found === "string" && data.technique_found.trim() && !/^null$/i.test(data.technique_found.trim())
         ? data.technique_found.trim().replace(/\s*(manual|scroll)$/i, "").slice(0, 60)
         : null,
+    skillLearned: (() => {
+      const raw = typeof data.skill_learned === "string" ? data.skill_learned.trim().toLowerCase() : "";
+      if (!raw || raw === "null") return null;
+      // Only a skill the keeper was given: anything else is ignored.
+      return ctx.unlearnedSkills?.find((name) => name.toLowerCase() === raw) ?? null;
+    })(),
     fightStarted: data.fight_started === true || data.fightStarted === true,
   };
 }

@@ -8429,6 +8429,7 @@ function GameSurfaceComponent({
         inventory?: GameInventoryStack[];
         xp?: { name: string; xp: number; level: number } | null;
         technique?: string | null;
+        skill?: string | null;
       }>("/game/voyage-keeper", {
         chatId,
         messageId: message.id,
@@ -8505,6 +8506,10 @@ function GameSurfaceComponent({
               voyageNoteRef.current += `\n[${finished ? "Quest completed" : "Quest step done"}: ${result.quest.name}. The game has already given: ${rewardLines.join(", ")}. Mention it if it fits; add no other reward.]`;
             }
           }
+        }
+        if (result.skill) {
+          toast.success(`New skill: ${result.skill}`, { description: "Learned in the story. Character → Skills." });
+          void queryClient.invalidateQueries({ queryKey: chatKeys.detail(chatId) });
         }
         if (result.technique) {
           toast.success(`Technique discovered: ${result.technique}`, {
@@ -12876,10 +12881,30 @@ function GameSurfaceComponent({
             if (applied.ok) live = applied.live;
           }
           if (live && live !== sheet.live) sheet.onLiveChange(live);
-          if (step.fields) {
+          // A skill the character never learned can click on a fine use (Voyage's skills found by
+          // doing): a quarter of Great Successes and half of Critical ones open it at the first rank.
+          // A skill already learned is left as it is.
+          const tiers = definition.resolution.proficiencyTiers ?? [];
+          const skillRanks = ((build as { skills?: Record<string, string> }).skills ?? {}) as Record<string, string>;
+          const untrainedNow = !skillRanks[check.skill] || skillRanks[check.skill] === tiers[0]?.id;
+          const opening = definition.sheet.builder?.tier ?? tiers[1]?.id;
+          const openChance = /critical success/i.test(band) ? 0.5 : /great/i.test(band) ? 0.25 : 0;
+          const opened = !!opening && untrainedNow && openChance > 0 && Math.random() < openChance;
+          if (step.fields || opened) {
             const fields = (build as { fields?: Record<string, string | number | boolean> }).fields ?? {};
-            const changed = step.fields as Record<string, string | number | boolean>;
-            await sheet.onEnvelopeSave({ ...sheet.envelope, build: { ...build, fields: { ...fields, ...changed } } });
+            const changed = (step.fields ?? {}) as Record<string, string | number | boolean>;
+            await sheet.onEnvelopeSave({
+              ...sheet.envelope,
+              build: {
+                ...build,
+                fields: { ...fields, ...changed },
+                ...(opened ? { skills: { ...skillRanks, [check.skill]: opening! } } : {}),
+              },
+            });
+          }
+          if (opened) {
+            toast.success(`New skill: ${check.skillLabel}`, { description: "Learned by doing. It now trains and grows." });
+            outcomeLine += `\n[The character picked up the basics of ${check.skillLabel} by doing it; mention it briefly.]`;
           }
           if (check.source === "Breakthrough" && step.ops.length > 0) {
             // Each failure teaches: the next attempt is a rung easier (up to two); success clears it.
