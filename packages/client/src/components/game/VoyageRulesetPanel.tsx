@@ -508,7 +508,20 @@ function StatsTab({ ctx }: { ctx: PanelContext }) {
           <div className="mt-2 flex">
             <Bar value={breakthrough.value} min={breakthrough.min} max={breakthrough.max} color="#a78bfa" />
           </div>
-          {breakthrough.value >= breakthrough.max && ctx.onAction && (
+          {(() => {
+            const speed = voyageCultivationSpeed(definition, ctx.build);
+            const foundation = Number(fieldValue(ctx, "foundation") ?? 0) || 0;
+            return (
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[0.75rem] text-white/55">
+                <span title="Spirit root times the best cultivation method you know">
+                  Cultivation speed ×{speed.total} ({speed.root.label} ×{speed.root.speed}
+                  {speed.manual ? `, ${speed.manual.name} ×${speed.manual.speed}` : ", no cultivation method"})
+                </span>
+                {foundation > 0 && <span>Foundation {foundation}/{VOYAGE_FOUNDATION_MAX}</span>}
+              </div>
+            );
+          })()}
+          {breakthrough.value >= breakthrough.max && Number(stage ?? 0) >= 9 && ctx.onAction && (
             <div className="mt-3 flex items-center justify-between rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2.5 text-sm text-violet-100">
               <span>Ready to break through.</span>
               <ActionButton
@@ -918,6 +931,51 @@ function cultivationState(definition: RulesetDefinition, build: RulesetSheetEnve
   };
 }
 
+/** How a spirit root gathers qi (Tale of Immortal, Immortal Taoists): an unawakened body barely
+ *  holds qi, a mixed root leaks it, a single pure root draws it cleanly, a heavenly root drinks it. */
+const ROOT_SPEED: Record<string, number> = {
+  none: 0.5,
+  mixed: 0.75,
+  dual: 1,
+  fire: 1.15,
+  water: 1.15,
+  wood: 1.15,
+  metal: 1.15,
+  earth: 1.15,
+  lightning: 1.3,
+  heavenly: 1.6,
+};
+/** A cultivation method's grade sets how much faster it gathers qi than raw breathing. */
+const MANUAL_SPEED: Record<string, number> = { mortal: 1.2, spirit: 1.45, earth: 1.7, immortal: 2, heaven: 2.4 };
+const MANUAL_WORDS = /\b(breathing art|sutra|scripture|canon|classic|manual|heart method|cultivation method)\b/i;
+
+export interface VoyageCultivationSpeed {
+  /** Root times the best manual learned. */
+  total: number;
+  root: { label: string; speed: number };
+  manual?: { name: string; speed: number };
+}
+
+/** How fast the player gathers qi before realm and stage slow it: the spirit root and the best
+ *  cultivation method among the learned techniques. */
+export function voyageCultivationSpeed(definition: RulesetDefinition, build: RulesetSheetEnvelope["build"]): VoyageCultivationSpeed {
+  const fields = (build as { fields?: Record<string, unknown> }).fields ?? {};
+  const rootField = definition.sheet.fields?.find((f) => f.id === "spirit_root") as
+    | { valueLabels?: Record<string, string>; default?: unknown }
+    | undefined;
+  const rootId = String(fields.spirit_root ?? rootField?.default ?? "none");
+  const root = { label: rootField?.valueLabels?.[rootId] ?? rootId, speed: ROOT_SPEED[rootId] ?? 1 };
+  const rows = ((build as { lists?: Record<string, unknown> }).lists?.techniques ?? []) as Array<Record<string, unknown>>;
+  let manual: { name: string; speed: number } | undefined;
+  for (const row of rows) {
+    const name = String(row.name ?? "");
+    if (!MANUAL_WORDS.test(`${name} ${String(row.notes ?? "")}`)) continue;
+    const speed = MANUAL_SPEED[String(row.tier ?? "mortal")] ?? 1.2;
+    if (!manual || speed > manual.speed) manual = { name, speed };
+  }
+  return { total: Math.round(root.speed * (manual?.speed ?? 1) * 100) / 100, root, ...(manual ? { manual } : {}) };
+}
+
 /** The most foundation a realm can hold (the ruleset's field may set its own). */
 export const VOYAGE_FOUNDATION_MAX = 20;
 
@@ -937,7 +995,9 @@ export function voyageCultivationStep(
 ): VoyageCultivationStep {
   const st = cultivationState(definition, build, live, items);
   if (!st.track) return { ops: [] };
-  const gain = base > 0 ? Math.max(1, Math.round(base * voyageCultivationPace(st.realmIndex, st.stage))) : 0;
+  const speed = voyageCultivationSpeed(definition, build).total;
+  const pace = voyageCultivationPace(st.realmIndex, st.stage) * speed;
+  const gain = base > 0 ? Math.max(1, Math.round(base * pace)) : 0;
   const total = st.track.value + gain;
   if (total >= st.track.max && st.stage < 9) {
     const carry = Math.min(st.track.max - 1, total - st.track.max);
@@ -969,7 +1029,7 @@ export function voyageCultivationStep(
   return {
     ops: by > 0 ? [{ op: "track", track: "breakthrough", by }] : [],
     message:
-      total >= st.track.max ? "Qi full at stage 9: attempt a realm breakthrough." : `Cultivation +${by} (pace ${Math.round(voyageCultivationPace(st.realmIndex, st.stage) * 100)}%)`,
+      total >= st.track.max ? "Qi full at stage 9: attempt a realm breakthrough." : `Cultivation +${by} (pace ${Math.round(pace * 100)}%)`,
   };
 }
 
