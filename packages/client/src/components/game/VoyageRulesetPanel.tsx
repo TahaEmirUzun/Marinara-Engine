@@ -780,7 +780,6 @@ function SectTab({ ctx }: { ctx: PanelContext }) {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [kind, setKind] = useState<"all" | VoyageSectOffer["kind"]>("all");
-  const [openOffer, setOpenOffer] = useState<string | null>(null);
   const rank = voyageSectRank(sect.rankId);
   const realmIndex = voyageRealmIndex(definition, fieldValue(ctx, "realm"));
   const known = (((ctx.build as { lists?: Record<string, unknown> }).lists?.techniques ?? []) as Array<Record<string, unknown>>).map(
@@ -847,42 +846,49 @@ function SectTab({ ctx }: { ctx: PanelContext }) {
         list.length === 0 ? null : (
           <div key={title}>
             <SectionTitle>{title}</SectionTitle>
-            <div className="flex flex-col gap-2">
+            <div className="border-t border-white/[0.07]">
               {list.map((offer) => {
                 const short = sect.points < offer.price;
+                const buy = (
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    <span className={cn("text-sm tabular-nums", short || offer.locked ? "text-white/40" : "text-amber-300")}>
+                      {offer.price}
+                    </span>
+                  </span>
+                );
                 return (
-                  <div key={offer.key} className="rounded-xl bg-white/[0.04] p-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-sm font-medium" style={offer.tier ? { color: TIER_COLORS[offer.tier] } : undefined}>
-                          {offer.name}
-                          {offer.tier && (
-                            <span className="rounded-full bg-white/[0.07] px-2 py-0.5 text-[0.62rem] tracking-wide uppercase">{offer.tier}</span>
-                          )}
-                        </div>
-                        {offer.note && (
-                          <div className={cn("mt-0.5 text-[0.75rem] text-white/55", openOffer !== offer.key && "line-clamp-2")}>{offer.note}</div>
+                  <Expandable
+                    key={offer.key}
+                    accent={offer.tier ? TIER_COLORS[offer.tier] : undefined}
+                    title={
+                      <span className="flex items-center gap-2">
+                        {offer.locked && <Lock size={13} className="text-white/45" />}
+                        <span className={offer.locked ? "text-white/60" : undefined}>{offer.name}</span>
+                      </span>
+                    }
+                    detail={
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {offer.tier && (
+                          <span style={{ color: TIER_COLORS[offer.tier] }} className="capitalize">
+                            {offer.tier}
+                          </span>
                         )}
-                        {offer.details && openOffer === offer.key && (
-                          <ul className="mt-1.5 space-y-0.5 text-[0.75rem] text-white/70">
-                            {offer.details.map((line) => (
-                              <li key={line}>{line}</li>
-                            ))}
-                          </ul>
-                        )}
-                        {offer.details && (
-                          <button
-                            type="button"
-                            className="mt-1 text-[0.72rem] text-sky-300 hover:text-sky-200"
-                            onClick={() => setOpenOffer(openOffer === offer.key ? null : offer.key)}
-                          >
-                            {openOffer === offer.key ? "Hide details" : "Details"}
-                          </button>
-                        )}
-                        {offer.locked && <div className="mt-0.5 text-[0.75rem] text-rose-300/80">{offer.locked}</div>}
-                      </div>
+                        <span>{offer.details?.[0]?.replace(/^Grade: /, "") ?? offer.note}</span>
+                      </span>
+                    }
+                    right={buy}
+                  >
+                    {offer.note && <p>{offer.note}</p>}
+                    {offer.details && (
+                      <ul className="mt-1.5 space-y-0.5 text-[0.78rem] text-white/60">
+                        {offer.details.slice(1).map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {offer.locked && <p className="mt-1.5 text-[0.78rem] text-rose-300">{offer.locked}</p>}
+                    <div className="mt-3 flex justify-end">
                       <ActionButton
-                        tone={short || offer.locked ? "ghost" : "primary"}
                         disabled={!!offer.locked || short || busy !== null || ctx.ruleset.readOnly}
                         title={short ? `Needs ${offer.price - sect.points} more` : undefined}
                         onClick={() => {
@@ -890,10 +896,10 @@ function SectTab({ ctx }: { ctx: PanelContext }) {
                           void Promise.resolve(sect.onBuy(offer)).finally(() => setBusy(null));
                         }}
                       >
-                        {busy === offer.key ? "…" : offer.price}
+                        {busy === offer.key ? "…" : offer.locked ? "Locked" : short ? `Needs ${offer.price - sect.points} more` : `Buy for ${offer.price}`}
                       </ActionButton>
                     </div>
-                  </div>
+                  </Expandable>
                 );
               })}
             </div>
@@ -1198,7 +1204,7 @@ export interface VoyageCultivationSpeed {
   /** Root times the best manual learned. */
   total: number;
   root: { label: string; speed: number };
-  manual?: { name: string; speed: number };
+  manual?: { name: string; speed: number; meditationMult: number; breakthroughEase: number };
 }
 
 /** How fast the player gathers qi before realm and stage slow it: the spirit root and the best
@@ -1215,17 +1221,20 @@ export function voyageCultivationSpeed(
   const rootId = String(fields.spirit_root ?? rootField?.default ?? "none");
   const root = { label: rootField?.valueLabels?.[rootId] ?? rootId, speed: ROOT_SPEED[rootId] ?? 1 };
   const rows = ((build as { lists?: Record<string, unknown> }).lists?.techniques ?? []) as Array<Record<string, unknown>>;
-  let manual: { name: string; speed: number } | undefined;
+  let manual: VoyageCultivationSpeed["manual"];
   for (const row of rows) {
     const name = String(row.name ?? "");
-    if (!MANUAL_WORDS.test(`${name} ${String(row.notes ?? "")}`)) continue;
-    // P3-23: a mastered method gathers faster (its rank's speed bonus).
-    const bonus = voyageTechniqueAtMastery(
+    if (row.style !== "method" && !MANUAL_WORDS.test(`${name} ${String(row.notes ?? "")}`)) continue;
+    // P3-23/24: a method's own speed (older rows: by grade), plus what its mastery adds.
+    const eff = voyageTechniqueAtMastery(
       { power: 0, might: 0, rest: 0, qi: 0, stamina: 0, style: "method", tier: String(row.tier ?? "mortal") },
       voyageMasteryOf(mastery, name).tier,
-    ).speedBonus;
-    const speed = Math.round(((MANUAL_SPEED[String(row.tier ?? "mortal")] ?? 1.2) + bonus) * 100) / 100;
-    if (!manual || speed > manual.speed) manual = { name, speed };
+    );
+    // The ruleset stores a method's speed in percent (115 = x1.15).
+    const own = Number(row.speed) > 0 ? Number(row.speed) / 100 : (MANUAL_SPEED[String(row.tier ?? "mortal")] ?? 1.2);
+    const speed = Math.round((own + eff.speedBonus) * 100) / 100;
+    if (!manual || speed > manual.speed)
+      manual = { name, speed, meditationMult: eff.meditationMult, breakthroughEase: eff.breakthroughEase };
   }
   return { total: Math.round(root.speed * (manual?.speed ?? 1) * 100) / 100, root, ...(manual ? { manual } : {}) };
 }
@@ -1877,7 +1886,9 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
           {needs.text ? ` and ${needs.text} ${skillLabel(t.skill)}` : ""}
           {realmIndex < t.realm ? ` (you are ${realmName(realmIndex)})` : ""}
           {!needs.ok ? ` (your ${skillLabel(t.skill)} is ${definition.resolution.proficiencyTiers.find((tier) => tier.id === evaluated.skillTiers[t.skill])?.label ?? "untrained"})` : ""}.
-          {` Power ${t.power}: ${rungs > 0 ? `the check is ${rungs} rung${rungs === 1 ? "" : "s"} easier` : "no easier check"}.`}
+          {t.style === "method" && Number(t.row.speed) > 0
+            ? ` Cultivation x${Number(t.row.speed) / 100} before mastery.`
+            : ` Power ${t.power}: ${rungs > 0 ? `the check is ${rungs} rung${rungs === 1 ? "" : "s"} easier` : "no easier check"}.`}
           {t.might > 0 ? ` Might ${t.might}: hits ${Math.round(t.might * 10)}% harder.` : ""}
           {t.rest > 0 ? ` Rests ${t.rest} turn${t.rest === 1 ? "" : "s"} after use.` : " No cooldown."}
           {(ctx.cooldowns?.[t.name.toLowerCase()] ?? 0) > 0 && (

@@ -77,6 +77,9 @@ export function voyageSectOffers(input: {
   const price = (base: number) => Math.max(5, Math.round(base * (1 - rank.discount)));
   const offers: VoyageSectOffer[] = [];
   const nextRank = VOYAGE_SECT_RANKS[VOYAGE_SECT_RANKS.indexOf(rank) + 1];
+  // What the next promotion would open is shown too, locked, so the player sees what rank is worth.
+  const previewTiers = nextRank ? nextRank.tiers.filter((tier) => !rank.tiers.includes(tier)) : [];
+  const rankLockText = nextRank ? `Needs the ${nextRank.label} rank.` : "";
   if (nextRank)
     offers.push({
       key: `rank:${nextRank.id}`,
@@ -108,7 +111,8 @@ export function voyageSectOffers(input: {
     }).item;
     const tier = data?.rarity ?? "mortal";
     const cost = Number(data?.cost?.amount ?? 0);
-    if (!cost || !rank.tiers.includes(tier) || book.entry.id === "disciple-token") continue;
+    const preview = previewTiers.includes(tier);
+    if (!cost || (!rank.tiers.includes(tier) && !preview) || book.entry.id === "disciple-token") continue;
     const rate = data?.category === "pill" ? 0.5 : (ITEM_RATE[tier] ?? 0.5);
     offers.push({
       key: `item:${book.item}`,
@@ -119,6 +123,7 @@ export function voyageSectOffers(input: {
       tier,
       item: book.item,
       details: itemDetails(data, tier),
+      ...(preview ? { locked: rankLockText } : {}),
     });
   }
   const known = new Set(input.known.map((name) => name.toLowerCase()));
@@ -134,7 +139,8 @@ export function voyageSectOffers(input: {
     if (!row) continue;
     const tier = String(row.tier ?? "mortal");
     const needs = Number(row.realm ?? 0) || 0;
-    if (!rank.tiers.includes(tier) || known.has(String(row.name ?? entry.label).toLowerCase())) continue;
+    const preview = previewTiers.includes(tier);
+    if ((!rank.tiers.includes(tier) && !preview) || known.has(String(row.name ?? entry.label).toLowerCase())) continue;
     offers.push({
       key: `technique:${entry.id}`,
       kind: "technique",
@@ -144,7 +150,9 @@ export function voyageSectOffers(input: {
       tier,
       row,
       details: techniqueDetails(row, tier),
-      ...(needs > input.realmIndex
+      ...(preview
+        ? { locked: rankLockText }
+        : needs > input.realmIndex
         ? { locked: "Your realm is too low to grasp it yet." }
         : rankLock(row)
           ? { locked: rankLock(row)! }

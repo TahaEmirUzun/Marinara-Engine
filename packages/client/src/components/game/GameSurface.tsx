@@ -329,7 +329,7 @@ import {
   type VoyageMastery,
 } from "./voyage-mastery";
 import { VOYAGE_FIGHT_WORDS, VOYAGE_SCENE_ATTACK, voyageDamageType, voyageDamageTypeOf, voyagePlayerResists, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
-import { VoyageRulesetPanel, voyageTechniqueStats, voyageTechniqueNeeds, voyageTechniqueRungs, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, VOYAGE_REALM_TITLES, voyageFoundationEase, voyageAgePenalty, voyageLifespan, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
+import { VoyageRulesetPanel, voyageCultivationSpeed, voyageTechniqueStats, voyageTechniqueNeeds, voyageTechniqueRungs, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, VOYAGE_REALM_TITLES, voyageFoundationEase, voyageAgePenalty, voyageLifespan, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
 import { GameProgressClocks } from "./GameProgressClocks";
@@ -13002,6 +13002,13 @@ function GameSurfaceComponent({
         0,
         ladder.findIndex((step) => step.label.toLowerCase() === chosenDifficulty.toLowerCase()),
       );
+      // P3-24: in a fight already going, the foe sets how hard the exchange is (an elite is Very Hard,
+      // a boss Heroic), so a strong cultivator's bonuses do not make an equal foe trivial.
+      if (voyageFoe && voyageCheckDifficulty === "auto" && guessed.source !== "Breakthrough") {
+        const FOE_RUNG: Record<string, number> = { trivial: -2, weak: -1, average: 0, strong: 1, elite: 2, boss: 3, mythic: 4 };
+        const normalAt = Math.max(0, ladder.findIndex((step) => step.label.toLowerCase() === "normal"));
+        baseIndex = Math.max(baseIndex, Math.min(ladder.length - 1, normalAt + (FOE_RUNG[voyageFoe.tier] ?? 0)));
+      }
       // A realm breakthrough (as in Tale of Immortal and Immortal Taoists): every second realm is a
       // rung harder; a breakthrough pill, a qi-rich place and each earlier failure (up to two) make it
       // a rung easier. The pill is used up by the attempt.
@@ -13025,6 +13032,11 @@ function GameSurfaceComponent({
         const inCave = (Number(chatMeta.voyageCaveSessions ?? 0) || 0) > 0;
         if (inCave || /\b(spirit vein|spirit spring|cultivation chamber|meditation chamber|secluded|closed-door|qi-rich|spirit array|gathering array|sacred ground)\b/i.test(`${message} ${(latestAssistantMsg?.content ?? "").slice(-800)}`))
           prep.push(inCave ? "a rented Spirit Peak meditation cave" : "a qi-rich place");
+        // P3-24: a cultivation method mastered to Master makes the gate a rung easier.
+        const methodHelp = realm
+          ? voyageCultivationSpeed(definition, realm as never, chatMeta.voyageTechMastery as Record<string, VoyageMastery> | undefined).manual
+          : undefined;
+        if (methodHelp && methodHelp.breakthroughEase > 0) prep.push(`mastery of the ${methodHelp.name}`);
         const fails = Math.min(2, Number(chatMeta.voyageBreakthroughFails ?? 0) || 0);
         if (fails > 0) prep.push(`what ${fails === 1 ? "an earlier failure" : "earlier failures"} taught`);
         const ease = voyageFoundationEase(realm?.fields?.foundation);
@@ -13234,6 +13246,10 @@ function GameSurfaceComponent({
           // and each session or breakthrough attempt in it uses one of the rental.
           const caveLeft = Number(chatMeta.voyageCaveSessions ?? 0) || 0;
           const inCave = caveLeft > 0 && (cultivating || check.source === "Breakthrough");
+          // P3-24: a mastered cultivation method gathers more in each meditation.
+          const methodMult = cultivating
+            ? (voyageCultivationSpeed(definition, build, chatMeta.voyageTechMastery as Record<string, VoyageMastery> | undefined).manual?.meditationMult ?? 1)
+            : 1;
           if (inCave)
             void api
               .patch(`/chats/${activeChatId}/metadata`, { voyageCaveSessions: caveLeft - 1 })
@@ -13247,7 +13263,7 @@ function GameSurfaceComponent({
                   build,
                   live,
                   sheet.items,
-                  inCave && cultivating ? Math.round(base * 1.5) : base,
+                  Math.round(base * (inCave && cultivating ? 1.5 : 1) * methodMult),
                   chatMeta.voyageTechMastery as Record<string, VoyageMastery> | undefined,
                 );
           for (const op of step.ops) {

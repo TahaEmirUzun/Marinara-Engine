@@ -334,7 +334,9 @@ const TIER_MIGHT = [2, 5, 9, 14, 20];
 const TIER_COST = [8, 16, 30, 52, 84];
 const TIER_REST = [0, 1, 1, 2, 2];
 const TIER_NEEDS = ["novice", "adept", "expert", "master", "grandmaster"];
-const METHOD_NEEDS = [null, "novice", "adept", "expert", "master"];
+const METHOD_NEEDS = TIER_NEEDS; // P3-24: methods ask for Qi Control ranks the way arts ask for their skill
+// A method's own speed by its realm: within a grade the later one is faster.
+const METHOD_SPEED = [1.15, 1.25, 1.4, 1.5, 1.65, 1.8, 2.0, 2.2, 2.5];
 const STYLE_TEXT = {
   balanced: "Balanced: steady accuracy and damage.",
   precise: "Precise: makes the check easier and rarely misses, but hits lighter.",
@@ -344,7 +346,7 @@ const STYLE_TEXT = {
   guard: "Guard: protects or strengthens you for a few breaths.",
   heal: "Healing: mends wounds with qi.",
   control: "Control: shakes or binds the foe rather than wounding it.",
-  method: "Cultivation method: speeds qi gathering; its check is for meditation.",
+  method: "Cultivation method: speeds qi gathering; mastering it gathers still more.",
 };
 const STYLE_OF = {
   "swift-step": "swift", "shadow-step": "swift", "ember-finger": "swift", "cloud-ladder-step": "swift", "phantom-flash": "swift",
@@ -400,11 +402,13 @@ function balanceTechnique(id, realm, skill, kind, mech) {
   const needs = needsRank ? `${skill}:${needsRank}` : "";
   let newMech = mech;
   if (mech?.amount?.dice) newMech = { ...mech, amount: { dice: scaleDice(mech.amount.dice, style === "heavy" ? 1 : style === "precise" || style === "swift" ? -1 : 0) } };
-  return { style, power, might, qi, stamina, rest, needs, mech: newMech };
+  const speed = style === "method" ? METHOD_SPEED[Math.min(realm, METHOD_SPEED.length - 1)] : 0;
+  return { style, power, might, qi, stamina, rest, needs, mech: newMech, speed };
 }
 const buildTechniques = () => TECHNIQUES.map(([id, label, summary, realm, path, skill, _power, kind, mech]) => {
   const b = balanceTechnique(id, realm, skill, kind, mech);
-  return { id, label, summary: `${summary} ${STYLE_TEXT[b.style]}`, realm, path, skill, kind, tier: TECH_TIERS[realm], ...b };
+  const text = b.style === "method" ? summary.replace(/\(cultivation x[\d.]+\)/, `(cultivation x${b.speed})`) : summary;
+  return { id, label, summary: `${text} ${STYLE_TEXT[b.style]}`, realm, path, skill, kind, tier: TECH_TIERS[realm], ...b };
 });
 const TECH_COLUMNS = [
   { id: "name", label: "Name", type: "text", maxLength: 60, required: true },
@@ -420,10 +424,11 @@ const TECH_COLUMNS = [
   { id: "rest", label: "Rest (turns)", type: "number", min: 0, max: 10, default: 0 },
   { id: "needs", label: "Needs skill rank", type: "text", maxLength: 40 },
   { id: "style", label: "Style", type: "text", maxLength: 20 },
+  { id: "speed", label: "Cultivation speed (%)", type: "number", min: 0, max: 1000, default: 0 },
 ];
 const techniqueRow = (list, t) => ({
   list,
-  values: { name: t.label, notes: t.summary, skill: t.skill, power: t.power, qi: t.qi, stamina: t.stamina, realm: t.realm, tier: t.tier, path: t.path, might: t.might, rest: t.rest, needs: t.needs, style: t.style },
+  values: { name: t.label, notes: t.summary, skill: t.skill, power: t.power, qi: t.qi, stamina: t.stamina, realm: t.realm, tier: t.tier, path: t.path, might: t.might, rest: t.rest, needs: t.needs, style: t.style, ...(t.speed ? { speed: Math.round(t.speed * 100) } : {}) },
 });
 
 // ── What each skill does, shown on the Skills tab ──
@@ -593,6 +598,14 @@ const DB_TECHNIQUES = [
   ["hundred-beasts-canon", "Hundred Beasts Devouring Canon", "A cultivation method that refines beast cores into qi (cultivation x1.45).", 3, "demonic", "qi_control", 2, "inner", null],
   ["thunder-heart-scripture", "Thunder Heart Scripture", "A cultivation method that tempers meridians with lightning (cultivation x1.7).", 4, "elemental", "qi_control", 3, "inner", null],
   ["sword-sea-classic", "Boundless Sword Sea Classic", "A cultivation method where every breath sharpens sword intent (cultivation x2).", 6, "sword", "qi_control", 3, "inner", null],
+  ["iron-marrow-breathing", "Iron Marrow Breathing", "A cultivation method of soldiers and porters: qi is pressed into bone with every breath (cultivation x1).", 0, "asura", "qi_control", 1, "inner", null],
+  ["clear-spring-method", "Clear Spring Heart Method", "A cultivation method of temple novices: still the heart and qi flows like a spring (cultivation x1).", 1, "righteous", "qi_control", 1, "inner", null],
+  ["nine-yang-sun-art", "Nine Yang Sun Art", "A cultivation method that drinks the morning sun; blazing, dangerous without yin (cultivation x1).", 2, "elemental", "qi_control", 2, "inner", null],
+  ["frost-moon-sutra", "Frost Moon Sutra", "A cultivation method of the Northern Sea: cold, patient, flawless qi (cultivation x1).", 3, "any", "qi_control", 2, "inner", null],
+  ["azure-dragon-breath", "Azure Dragon Breathing Classic", "A cultivation method said to copy a dragon's breath: long, deep, endless (cultivation x1).", 4, "any", "qi_control", 3, "inner", null],
+  ["ghost-marrow-scripture", "Ghost Marrow Scripture", "A demonic cultivation method that draws yin qi from graves (cultivation x1).", 5, "demonic", "qi_control", 3, "inner", null],
+  ["golden-lotus-throne", "Golden Lotus Throne Sutra", "A Buddhist cultivation method of the lotus throne: qi rises like incense (cultivation x1).", 6, "righteous", "qi_control", 3, "inner", null],
+  ["star-swallowing-art", "Star Swallowing Art", "A forbidden cultivation method that swallows starlight itself (cultivation x1).", 7, "any", "qi_control", 4, "inner", null],
   ["heaven-dao-canon", "Heavenly Dao Origin Canon", "A legendary cultivation method said to mirror heaven itself (cultivation x2.4).", 8, "any", "qi_control", 4, "inner", null],
   ["falling-leaf-sword", "Falling Leaf Sword", "Light cuts that drift and land where the foe least expects.", 0, "any", "swordsmanship", 2, "martial", { kind: "attack", amount: { dice: "1d8" }, damageType: "slash" }],
   ["crescent-moon-slash", "Crescent Moon Slash", "A wide arc of sword light.", 1, "sword", "swordsmanship", 3, "martial", { kind: "attack", amount: { dice: "2d6" }, damageType: "sword qi" }],
@@ -947,7 +960,7 @@ const ruleset = {
   gm: {
     checkGuidance: "This is a xianxia cultivation game. When an action's outcome is in doubt, call for a check with the most fitting skill and pick a difficulty from the ladder; a foe or obstacle of a higher realm is at least Very Hard. The Engine rolls and names the band. Narrate exactly that band: Critical Success and Great Success add a bonus, Mixed succeeds with a cost, Failure makes things worse, Critical Failure is a disaster. Never write numbers yourself.",
     sheetGuidance: "The sheets below are authoritative. Realm and stage are the main level: a higher realm is far stronger. Spend Qi when techniques are used, Stamina for exertion, Health for injuries. The game itself tracks Breakthrough progress, stages, foundation and realms from the player's rolls: never change them yourself, only narrate what the bracketed lines report. Every realm has a lifespan (Mortal 80, Body Tempering 100, Qi Condensation 150, Foundation 250, Core 500, Nascent Soul 1000 years and beyond); the game tracks the player's age. For everyone else, keep ages in mind: old cultivators near the end of their lifespan grow desperate for a breakthrough or a longevity treasure, their qi and blood decline, and some die of old age; a young genius is prized because time is on their side. Every third stage gives an attribute point and every realm breakthrough two, with a realm title; the player spends them, so never grant attribute gains yourself. The spirit root and the best cultivation method the player knows (a breathing art, sutra, scripture or canon) set how fast qi gathers; the game applies it, so a better method is a real treasure worth seeking. Pills and epiphanies may still raise Breakthrough progress. Move Path affinity when actions fit or betray the chosen path. Give practice to a skill each time it is used well.",
-    worldGuidance: "A cultivation world of sects, clans, spirit beasts and realms from Body Tempering to Immortal Ascension. Treasures are graded Mortal, Spirit, Earth, Immortal and Heaven, each Early, Mid or Late. Spirit stones are the currency of cultivators; mortals use silver. When a foe falls in a fight told in the story, the game rolls its loot itself and lists it in a bracketed line: narrate exactly that and add nothing. For other finds (a chest, a reward, a battle-screen win), use the loot tag to roll the realm-band table: mortal_loot (Mortal, Body Tempering), foundation_loot (Qi Condensation, Foundation Establishment), core_loot (Core Formation, Nascent Soul), soul_loot (Soul Transformation, Void Refinement), or immortal_loot (Immortal Ascension); add nothing beyond the roll. On Hard and Very Hard, foes hit harder and drain more qi and stamina, and stronger foes press both advantages, so narrate that pressure without inventing extra numbers. Fights are usually narrated in the story: the player's move is already rolled, and any damage the player takes is given in a bracketed line; narrate it and do not start a battle screen. A foe's strong technique cannot be used again for a turn or more, as the player's techniques rest after use. Sheet commands may only name the sheet's own pools (health, qi, stamina) and tracks; there is no exhaustion track, so show tiredness by spending stamina, and never write a rest command: rests are handled by the game.",
+    worldGuidance: "A cultivation world of sects, clans, spirit beasts and realms from Body Tempering to Immortal Ascension. Treasures are graded Mortal, Spirit, Earth, Immortal and Heaven, each Early, Mid or Late. Spirit stones are the currency of cultivators; mortals use silver. When a foe falls in a fight told in the story, the game rolls its loot itself and lists it in a bracketed line: narrate exactly that and add nothing. For other finds (a chest, a reward, a battle-screen win), use the loot tag to roll the realm-band table: mortal_loot (Mortal, Body Tempering), foundation_loot (Qi Condensation, Foundation Establishment), core_loot (Core Formation, Nascent Soul), soul_loot (Soul Transformation, Void Refinement), or immortal_loot (Immortal Ascension); add nothing beyond the roll. On Hard and Very Hard, foes hit harder and drain more qi and stamina, and stronger foes press both advantages, so narrate that pressure without inventing extra numbers. Fights are told in the story: the player's move is already rolled and damage taken is given in a bracketed line; narrate it, no battle screen. A foe's strong technique cannot be used again for a turn or more, as the player's techniques rest after use. Sheet commands: only health, qi, stamina and the sheet's tracks (no exhaustion track); never a rest command. A check marked already rolled gets no skill_check tag.",
     sheetSummary: {
       fields: ["realm", "stage", "spirit_root", "path"],
       derived: ["attack_power", "defense"],

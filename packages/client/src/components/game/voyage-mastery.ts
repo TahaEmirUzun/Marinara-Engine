@@ -60,7 +60,13 @@ export interface VoyageTechniqueNumbers {
 export function voyageTechniqueAtMastery(
   base: VoyageTechniqueNumbers & { style?: string; tier?: string },
   masteryTier: string,
-): VoyageTechniqueNumbers & { perks: VoyageMasteryPerk[]; cap: string; speedBonus: number } {
+): VoyageTechniqueNumbers & {
+  perks: VoyageMasteryPerk[];
+  cap: string;
+  speedBonus: number;
+  meditationMult: number;
+  breakthroughEase: number;
+} {
   const cap = VOYAGE_MASTERY_CAP[base.tier ?? "mortal"] ?? "adept";
   const capIndex = voyageMasteryIndex(cap);
   const level = Math.min(voyageMasteryIndex(masteryTier), capIndex);
@@ -78,7 +84,6 @@ export function voyageTechniqueAtMastery(
     guard: "+25% to the guard's effect",
     heal: "+25% to the healing",
     control: "+1 Power: the hold bites deeper",
-    method: "cultivation another 5% faster",
     balanced: "+15% Might",
   };
   let extraMight = 0;
@@ -90,6 +95,29 @@ export function voyageTechniqueAtMastery(
     if (style === "guard" || style === "heal") extraMight = 0.25;
     if (style === "balanced") extraMight = 0.15;
   }
+  // Cultivation methods grow differently: understanding the method gathers more qi, not harder hits.
+  if (style === "method") {
+    const methodPerks: VoyageMasteryPerk[] = [
+      { rank: "adept", text: "cultivation +0.10x" },
+      { rank: "expert", text: "cultivation +0.10x more, and each meditation gathers 20% more qi" },
+      { rank: "master", text: "cultivation +0.15x more, and realm breakthroughs are a rung easier" },
+      { rank: "grandmaster", text: "cultivation +0.25x more, and meditation gathers 40% more in all" },
+    ]
+      .filter((perk) => voyageMasteryIndex(perk.rank) <= capIndex)
+      .map((perk) => ({ ...perk, on: voyageMasteryIndex(perk.rank) <= level }));
+    return {
+      power: base.power,
+      might: 0,
+      rest: base.rest,
+      qi: base.qi,
+      stamina: base.stamina,
+      perks: methodPerks,
+      cap,
+      speedBonus: [0, 0.1, 0.2, 0.35, 0.6][k]!,
+      meditationMult: [1, 1, 1.2, 1.2, 1.4][k]!,
+      breakthroughEase: k >= 3 ? 1 : 0,
+    };
+  }
   const might = Math.round(base.might * (1 + mightAdd + extraMight));
   const perks: VoyageMasteryPerk[] = [
     { rank: "adept", text: "+25% Might, -15% Qi and Stamina" },
@@ -99,8 +127,6 @@ export function voyageTechniqueAtMastery(
   ]
     .filter((perk) => voyageMasteryIndex(perk.rank) <= capIndex)
     .map((perk) => ({ ...perk, on: voyageMasteryIndex(perk.rank) <= level }));
-  // Cultivation methods: each rank above Novice gathers 5% faster, and the Master perk adds 5% more.
-  const speedBonus = style === "method" ? 0.05 * k + (k >= 3 ? 0.05 : 0) : 0;
   return {
     power: Math.max(0, base.power + powerAdd),
     might,
@@ -109,7 +135,9 @@ export function voyageTechniqueAtMastery(
     stamina: Math.max(0, Math.round(base.stamina * costMult * extraCost)),
     perks,
     cap,
-    speedBonus,
+    speedBonus: 0,
+    meditationMult: 1,
+    breakthroughEase: 0,
   };
 }
 
