@@ -98,7 +98,7 @@ const VOYAGE_MOVE_FROM_HINT_PROMPT = [
   "<instruction>",
   "STOP narrating. You are no longer the Game Master. Write the PLAYER's next message for {{user}}.",
   "Begin your reply with exactly these words: {{impersonate_direction}}",
-  'Then finish it in 1 to 3 short sentences: how {{user}} does it, and what {{user}} says in quotes. First person. Example: I threaten the guard -> I threaten the guard, gripping my sword hilt. "Talk, or the next thing you feel is steel."',
+  'Then finish it in 1 to 3 short sentences: how {{user}} does it, and what {{user}} says in quotes. First person. Example of the form: I climb the wall -> I climb the wall, fingers digging into the cold stones. "Nobody follows me," I whisper.',
   "Stay true to {{user}}: {{persona_description}}",
   "Write ONLY {{user}}'s move. Never describe what other people do or say, never say what happens next or whether it works, no lists, no options, no headings.",
   "</instruction>",
@@ -128,7 +128,9 @@ function voyageTrimMove(raw: string): string {
   text = paragraphs[0] ?? text;
   for (const next of paragraphs.slice(1)) {
     const open = ((text.match(/["\u201c\u201d]/g) ?? []).length % 2 === 1) || /[:,]\s*$/.test(text);
-    if (open && /^\s*["\u201c]/.test(next)) text = `${text} ${next.trim()}`;
+    const short = text.split(/[.!?]+/).filter((part) => part.trim()).length < 2;
+    if ((open && /^\s*["\u201c]/.test(next)) || (short && /^\s*(I\b|["\u201c])/.test(next)))
+      text = `${text} ${next.trim()}`;
     else break;
   }
   const lines = text.split("\n");
