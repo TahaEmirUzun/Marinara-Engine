@@ -10151,7 +10151,18 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
           if (stepDone && open[0]) done.push(`[Done] ${open.shift()}`);
           const next = report.quest?.objective;
           const known = [...open, ...done.map((o) => o.replace(/^\[Done\]\s*/, ""))];
-          if (!saysFinished && next && !known.some((o) => o.toLowerCase() === next.toLowerCase())) open.unshift(next);
+          // Steps already written keep their order; the keeper's wording of a next step is only used
+          // when none is left (a quest it opened itself, or one that grew a new step in the story).
+          // A reworded step ("Bring the core to Old Bai" / "Bring the rat beast core to Old Bai") is the
+          // same step: half the words shared.
+          const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9']+/g) ?? []);
+          const sameStep = (a: string, b: string) => {
+            const x = words(a);
+            const y = words(b);
+            const shared = [...x].filter((w) => y.has(w)).length;
+            return shared / Math.max(1, Math.min(x.size, y.size)) >= 0.6;
+          };
+          if (!saysFinished && next && open.length === 0 && !known.some((o) => sameStep(o, next))) open.push(next);
           const completed = saysFinished ? lastStep : stepDone && lastStep && open.length === 0 && done.length > 0;
           const objectives = completed ? [...done, ...open.map((o) => `[Done] ${o}`)] : [...done, ...open];
           questOut = {
