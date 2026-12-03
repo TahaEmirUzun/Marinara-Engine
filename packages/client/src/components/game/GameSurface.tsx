@@ -315,8 +315,9 @@ import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
 import { reputationLabel } from "./reputation-label";
+import { voyageAwardTitles, type VoyageDeeds } from "./voyage-titles";
 import { VOYAGE_FIGHT_WORDS, VOYAGE_SCENE_ATTACK, voyageDamageType, voyageDamageTypeOf, voyagePlayerResists, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
-import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageFoundationEase, voyageAgePenalty, voyageLifespan, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
+import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, VOYAGE_REALM_TITLES, voyageFoundationEase, voyageAgePenalty, voyageLifespan, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
 import { GameProgressClocks } from "./GameProgressClocks";
@@ -3115,6 +3116,7 @@ function GameSurfaceComponent({
   // Fork voyage-ui: the check the player's next action makes (a skill, a technique, an item), rolled on send.
   const [voyageCheck, setVoyageCheck] = useState<VoyageCheckPick | null>(null);
   const rulesetSheetForRef = useRef<((id: string | null | undefined) => GameCharacterSheetRuleset | undefined) | null>(null);
+  const partyMembersRef = useRef<Array<{ id: string }>>([]);
   const handleVoyageAction = useCallback((text: string, check?: VoyageCheckPick) => {
     setVoyageInsert({ token: Date.now(), text });
     if (check) setVoyageCheck(check);
@@ -8215,6 +8217,36 @@ function GameSurfaceComponent({
   // Fork voyage-ui: what the game gave between turns (a finished quest's reward), told to the Game
   // Master with the player's next message so the story can mention exactly that.
   const voyageNoteRef = useRef("");
+  // Fork voyage-ui: deeds counted for titles (P3-16). `add` counts up; `set` overwrites a count.
+  const voyageRecordDeed = useCallback(
+    async (chatId: string, change: { add?: Partial<Record<keyof VoyageDeeds, number>>; set?: Partial<VoyageDeeds> }) => {
+      const cached = queryClient.getQueryData(chatKeys.detail(chatId)) as { metadata?: unknown } | undefined;
+      const meta = (typeof cached?.metadata === "string" ? JSON.parse(cached.metadata) : (cached?.metadata ?? {})) as Record<string, unknown>;
+      const deeds: VoyageDeeds = { ...((meta.voyageDeeds as VoyageDeeds | undefined) ?? {}) };
+      for (const [key, by] of Object.entries(change.add ?? {})) deeds[key as keyof VoyageDeeds] = (deeds[key as keyof VoyageDeeds] ?? 0) + (by ?? 0);
+      Object.assign(deeds, change.set ?? {});
+      await api
+        .patch(`/chats/${chatId}/metadata`, { voyageDeeds: deeds })
+        .then(() => queryClient.invalidateQueries({ queryKey: chatKeys.detail(chatId) }))
+        .catch(() => undefined);
+      const playerId = partyMembersRef.current.find((member) => member.id.startsWith("persona:"))?.id ?? partyMembersRef.current[0]?.id;
+      const sheet = rulesetSheetForRef.current?.(playerId ?? null);
+      if (sheet?.status !== "ok" || !sheet.envelope) return;
+      const awarded = voyageAwardTitles(
+        sheet.envelope.build as never,
+        deeds,
+        sheet.definition.sheet.skills.map((skill) => skill.id),
+        VOYAGE_REALM_TITLES,
+      );
+      if (!awarded) return;
+      await sheet.onEnvelopeSave({ ...sheet.envelope, build: awarded.build as typeof sheet.envelope.build });
+      for (const title of awarded.earned) {
+        toast.success(`Title earned: ${title.name} (${title.rarity})`, { description: title.says });
+        voyageNoteRef.current += `\n[The character has earned the title "${title.name}" (${title.says.split(":")[0]}); people may start calling them so.]`;
+      }
+    },
+    [queryClient],
+  );
   const sendInventory = useCallback(
     async <T extends { inventory: GameInventoryStack[]; playerStats?: PlayerStats; rulesetLive?: RulesetLiveStates }>(
       send: (chatId: string) => Promise<T>,
@@ -8526,6 +8558,12 @@ function GameSurfaceComponent({
             await ageSheet.onEnvelopeSave({ ...ageSheet.envelope, build: { ...ageSheet.envelope.build, fields: { ...(build.fields ?? {}), age } } });
             toast.info(`${years === 1 ? "A year passes" : `${years} years pass`}: you are ${age}.`);
           }
+        }
+        if (result.quest?.status === "completed") void voyageRecordDeed(chatId, { add: { quests: 1 } });
+        {
+          const npcs = (Array.isArray(chatMeta.gameNpcs) ? (chatMeta.gameNpcs as GameNpc[]) : []);
+          const bonds = npcs.filter((npc) => Number(npc.reputation ?? 0) >= 50).length;
+          if (bonds >= 3) void voyageRecordDeed(chatId, { set: { bonds } });
         }
         if (result.skill) {
           toast.success(`New skill: ${result.skill}`, { description: "Learned in the story. Character → Skills." });
@@ -11902,6 +11940,7 @@ function GameSurfaceComponent({
   ]);
   const characterSheetRuleset = useMemo(() => rulesetSheetFor(characterSheetCharId), [rulesetSheetFor, characterSheetCharId]);
   rulesetSheetForRef.current = rulesetSheetFor;
+  partyMembersRef.current = partyMembers;
   const voyageRuleset = useMemo(() => rulesetSheetFor(voyageCharacterId), [rulesetSheetFor, voyageCharacterId]);
   const voyagePlayerRuleset = useMemo(() => {
     const player = partyMembers.find((member) => member.id.startsWith("persona:"));
@@ -12849,6 +12888,9 @@ function GameSurfaceComponent({
           fightQi = turn.qiReward;
           let lootLine = "";
           if (turn.defeated) {
+            void voyageRecordDeed(activeChatId, {
+              add: { foes: 1, elites: foe.tier === "elite" ? 1 : 0, bosses: foe.tier === "boss" || foe.tier === "mythic" ? 1 : 0 },
+            });
             // The foe's drops, rolled by the game from the ruleset's table for its realm band and put
             // in the bag before the Game Master writes, so the narration names what is really there.
             const fields = (fightSheet?.status === "ok" ? fightSheet.envelope?.build : undefined) as
@@ -12967,6 +13009,8 @@ function GameSurfaceComponent({
             toast.success(`New skill: ${check.skillLabel}`, { description: "Learned by doing. It now trains and grows." });
             outcomeLine += `\n[The character picked up the basics of ${check.skillLabel} by doing it; mention it briefly.]`;
           }
+          if (check.source === "Breakthrough" && step.fields && (stepIndex >= (ladder.findIndex((r) => /heroic/i.test(r.label)) + 1 || ladder.length) || /Held back by age/.test(breakthroughPrep)))
+            void voyageRecordDeed(activeChatId, { add: { defiedHeaven: 1 } });
           if (check.source === "Breakthrough" && step.ops.length > 0) {
             // Each failure teaches: the next attempt is a rung easier (up to two); success clears it.
             const fails = step.fields ? 0 : (Number(chatMeta.voyageBreakthroughFails ?? 0) || 0) + 1;
