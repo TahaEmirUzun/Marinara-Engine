@@ -70,7 +70,15 @@ export function voyageNewFoe(
   scene: string,
   playerMaxHealth: number,
   gameDifficulty: string,
+  /** Named people of the game: one the player's words name is the foe, before any guess. */
+  knownNames: string[] = [],
 ): VoyageFoe {
+  const firstLine = scene.split("\n")[0] ?? "";
+  const named = knownNames
+    .filter((name) => name.trim().length > 1)
+    .map((name) => ({ name, at: firstLine.toLowerCase().indexOf(name.toLowerCase()) }))
+    .filter((hit) => hit.at >= 0)
+    .sort((a, b) => a.at - b.at)[0]?.name;
   const tier = TIER_BY_RUNG[rung.toLowerCase()] ?? "average";
   const maxHp = Math.max(
     3,
@@ -78,7 +86,7 @@ export function voyageNewFoe(
   );
   return {
     id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
-    name: scene.split("\n").map(voyageFoeName).find((name) => name !== "Foe") ?? "Foe",
+    name: named ?? scene.split("\n").map(voyageFoeName).find((name) => name !== "Foe") ?? "Foe",
     tier,
     hp: maxHp,
     maxHp,

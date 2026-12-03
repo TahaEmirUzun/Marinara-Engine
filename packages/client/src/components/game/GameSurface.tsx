@@ -12636,7 +12636,22 @@ function GameSurfaceComponent({
         !picked && /\b(attempt|try|force|begin|start)\w*\b[^.]{0,40}\bbreak ?through\b|\bbreak through to\b/i.test(message)
           ? ({ skill: "qi_control", skillLabel: "Qi Control", source: "Breakthrough" } as VoyageCheckPick)
           : null;
-      let guessed = picked ?? typedBreakthrough ?? voyageGuessCheck(message, skills);
+      // A learned technique named in the player's own words is used, as if picked from the sheet.
+      let typedTechnique: VoyageCheckPick | null = null;
+      if (!picked && !typedBreakthrough) {
+        const techPlayer = partyMembers.find((member) => member.id.startsWith("persona:"));
+        const techSheet = rulesetSheetFor(techPlayer?.id ?? partyMembers[0]?.id);
+        const rows = (((techSheet?.status === "ok" ? techSheet.envelope?.build : null) as { lists?: Record<string, unknown> } | null)
+          ?.lists?.techniques ?? []) as Array<Record<string, unknown>>;
+        const plainText = message.toLowerCase();
+        const row = rows
+          .filter((one) => String(one.name ?? "").length > 3 && plainText.includes(String(one.name).toLowerCase()))
+          .sort((a, b) => String(b.name).length - String(a.name).length)[0];
+        const rowSkill = row ? skills.find((skill) => skill.id === String(row.skill ?? "")) : undefined;
+        if (row && rowSkill)
+          typedTechnique = { skill: rowSkill.id, skillLabel: rowSkill.label, source: String(row.name), bonus: Number(row.power) || 0 };
+      }
+      let guessed = picked ?? typedBreakthrough ?? typedTechnique ?? voyageGuessCheck(message, skills);
       // Not at stage 9 with a full bar: no realm breakthrough to roll, the attempt is a meditation.
       let notReadyLine = "";
       if (guessed?.source === "Breakthrough") {
@@ -12774,7 +12789,13 @@ function GameSurfaceComponent({
             ENEMY_DAMAGE_MULTIPLIERS[gameDifficulty as keyof typeof ENEMY_DAMAGE_MULTIPLIERS] ?? 1;
           const foe =
             voyageFoe ??
-            voyageNewFoe(ladder[baseIndex]?.label ?? chosenDifficulty, `${message}\n${scene}`, healthNow.max, gameDifficulty);
+            voyageNewFoe(
+              ladder[baseIndex]?.label ?? chosenDifficulty,
+              `${message}\n${scene}`,
+              healthNow.max,
+              gameDifficulty,
+              (Array.isArray(chatMeta.gameNpcs) ? (chatMeta.gameNpcs as GameNpc[]) : []).map((npc) => npc.name),
+            );
           if (!voyageFoe)
             outcomeLine += `\n[A fight begins: ${foe.name}, a ${foe.tier} foe with ${foe.maxHp} health.]`;
           const turn = voyageFightTurn({
