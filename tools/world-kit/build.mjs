@@ -222,6 +222,38 @@ const STORY_STARTS = [
   ["calamity", "Blood and Calamity", "Brutal and deadly: the Calamity has begun."],
 ];
 
+
+const QI_NATURES = [
+  ["neutral", "Neutral Qi", "Qi without a strong leaning.", {}, []],
+  ["sharp", "Sharp Qi", "Qi that cuts like a blade.", { str: 1 }, ["swordsmanship"]],
+  ["gentle", "Gentle Qi", "Soft qi that heals and soothes.", { wis: 1 }, ["medicine"]],
+  ["blazing", "Blazing Qi", "Hot, fierce qi.", { con: 1 }, ["intimidation"]],
+  ["frozen", "Frozen Qi", "Cold, still qi that slows a foe.", { int: 1 }, ["qi_control"]],
+  ["shadow", "Shadow Qi", "Qi that hides itself.", { dex: 1 }, ["stealth"]],
+];
+const PHYSIQUES = [
+  ["ordinary", "Ordinary Body", "Nothing special, nothing missing.", {}, []],
+  ["sword_bone", "Sword Bone", "Born for the sword.", { dex: 1 }, ["swordsmanship"]],
+  ["iron_body", "Innate Iron Body", "Tough as forged iron.", { con: 2 }, []],
+  ["spirit_eyes", "Spirit Eyes", "You see qi flow.", { wis: 1 }, ["perception"]],
+  ["beast_blood", "Beast Bloodline", "A spirit beast in your ancestry.", { str: 1 }, ["athletics"]],
+  ["frail_genius", "Frail Genius", "A weak body and a brilliant mind.", { int: 2, con: -1 }, ["lore"]],
+];
+const MENTORS = [
+  ["none", "No Mentor", "You learn alone.", {}, []],
+  ["hidden_master", "Hidden Master", "An old drunk who is more than he seems.", { wis: 1 }, []],
+  ["sect_elder", "Sect Elder", "A strict elder who expects much.", {}, ["lore"]],
+  ["future_self", "Your Future Self", "Memories from a life you have not lived yet.", { int: 1 }, []],
+  ["ring_spirit", "Spirit in a Ring", "An ancient soul lives in your ring.", {}, ["insight"]],
+];
+const COMPANIONS = [
+  ["none", "No Companion", "You walk alone.", {}, []],
+  ["junior", "Loyal Junior", "A younger disciple who worships you.", { cha: 1 }, []],
+  ["beast", "Spirit Beast Cub", "A cub that grows with you.", {}, ["perception"]],
+  ["rival_friend", "Rival Friend", "Your rival is also your closest friend.", { str: 1 }, []],
+  ["merchant", "Merchant Friend", "A sharp-eyed merchant who owes you.", {}, ["persuasion"]],
+];
+
 let fates = [
   ["stubborn", "Stubborn Heart", "Never yields. Refuses to break under pressure.", { con: 1 }, ["endurance"]],
   ["cunning", "Cunning Mind", "Sees the angle in every deal.", { int: 1 }, ["deception"]],
@@ -788,8 +820,10 @@ const ruleset = {
         { id: "root", label: "Spirit Root", kind: "catalog", catalog: "roots", field: "spirit_root" },
         { id: "path", label: "Path", kind: "catalog", catalog: "paths", field: "path", min: 0 },
         { id: "start", label: "Story Start", kind: "catalog", catalog: "story_starts", min: 0, max: 1 },
-        { id: "meridians", label: "Meridians & Dantian", kind: "catalog", catalog: "meridians", min: 0, max: 1 },
+        { id: "meridians", label: "Meridians, Physique & Bloodline", kind: "catalog", catalog: "meridians", min: 0, max: 2 },
         { id: "qi_foundation", label: "Qi Foundation", kind: "catalog", catalog: "qi_foundations", min: 0, max: 1 },
+        { id: "qi_nature", label: "Qi Nature", kind: "catalog", catalog: "qi_natures", min: 0, max: 1 },
+        { id: "mentor", label: "Mentor & Companion", kind: "catalog", catalog: "mentors", min: 0, max: 2 },
         { id: "fate", label: "Fate", kind: "catalog", catalog: "fates", min: 1, max: 2 },
         { id: "scores", label: "Attributes", kind: "abilities", methods: { pointBuy: { budget: 12, costs: [[8, 0], [9, 1], [10, 2], [11, 3], [12, 4], [13, 5], [14, 7], [15, 9]] }, manual: true } },
         { id: "skills", label: "Skills", kind: "trained", choose: [{ what: "skills", count: 2 }] },
@@ -927,10 +961,10 @@ const ruleset = {
     },
     {
       id: "meridians",
-      label: "Meridians & Dantian",
+      label: "Body: Meridians, Physique & Bloodline",
       feeds: ["traits"],
-      entries: MERIDIANS.map(([id, label, summary, add, skills]) => ({
-        id, label, summary,
+      entries: [...MERIDIANS, ...PHYSIQUES].map(([id, label, summary, add, skills]) => ({
+        id: id.replaceAll("_", "-"), label, summary,
         rows: [row("traits", label, fx(add, skills))],
         grants: skills.length ? { abilities: { add }, trained: { skills } } : { abilities: { add } },
       })),
@@ -940,7 +974,27 @@ const ruleset = {
       label: "Qi Foundation",
       feeds: ["traits"],
       entries: QI_FOUNDATIONS.map(([id, label, summary, add, skills]) => ({
-        id, label, summary,
+        id: id.replaceAll("_", "-"), label, summary,
+        rows: [row("traits", label, fx(add, skills))],
+        grants: skills.length ? { abilities: { add }, trained: { skills } } : { abilities: { add } },
+      })),
+    },
+    {
+      id: "qi_natures",
+      label: "Qi Nature",
+      feeds: ["traits"],
+      entries: QI_NATURES.map(([id, label, summary, add, skills]) => ({
+        id: id.replaceAll("_", "-"), label, summary,
+        rows: [row("traits", label, fx(add, skills))],
+        grants: skills.length ? { abilities: { add }, trained: { skills } } : { abilities: { add } },
+      })),
+    },
+    {
+      id: "mentors",
+      label: "Mentor & Companion",
+      feeds: ["traits"],
+      entries: [...MENTORS.map(([id, ...r]) => [`mentor_${id}`, ...r]), ...COMPANIONS.map(([id, ...r]) => [`companion_${id}`, ...r])].map(([id, label, summary, add, skills]) => ({
+        id: id.replaceAll("_", "-"), label, summary,
         rows: [row("traits", label, fx(add, skills))],
         grants: skills.length ? { abilities: { add }, trained: { skills } } : { abilities: { add } },
       })),
@@ -950,7 +1004,7 @@ const ruleset = {
       label: "Story Start",
       feeds: ["traits"],
       entries: STORY_STARTS.map(([id, label, summary]) => ({
-        id, label, summary,
+        id: id.replaceAll("_", "-"), label, summary,
         rows: [row("traits", `Story start: ${label}`, `${summary} Open the story here.`)],
       })),
     },
@@ -1008,6 +1062,48 @@ const ruleset = {
     skills: [{ list: "techniques" }],
   },
   layers: [
+    {
+      id: "mode_saga",
+      label: "Mode: Cultivation Saga",
+      summary: "The classic: sects, rivals, revenge, tournaments and a rising calamity.",
+      conflicts: ["mode_restore", "mode_regressor", "mode_demon", "mode_wander", "mode_calamity"],
+      gm: { worldGuidance: "Cultivation Saga mode: the classic arc. Sect politics, a rival who keeps rising beside the player, a tournament to aim at and a calamity building far away. Balance fights, intrigue and cultivation." },
+    },
+    {
+      id: "mode_restore",
+      label: "Mode: Restore the Sect",
+      summary: "Rebuild a fallen sect from debts and ruins to the great sects.",
+      conflicts: ["mode_saga", "mode_regressor", "mode_demon", "mode_wander", "mode_calamity"],
+      gm: { worldGuidance: "Restore the Sect mode: the player leads a poor, fallen sect. Keep its money, buildings, disciples and reputation in play: debts come due, recruits arrive and leave, rival sects test it. Every few sessions, show how the sect has grown or shrunk." },
+    },
+    {
+      id: "mode_regressor",
+      label: "Mode: Regressor's Second Chance",
+      summary: "You remember the future. Change it before the Great Calamity.",
+      conflicts: ["mode_saga", "mode_restore", "mode_demon", "mode_wander", "mode_calamity"],
+      gm: { worldGuidance: "Regressor mode: the player lived this life once and died when the Great Calamity struck. They remember people, treasures and disasters before they happen; reward using that knowledge, and let changed events drift away from what they remember." },
+    },
+    {
+      id: "mode_demon",
+      label: "Mode: Path of the Heavenly Demon",
+      summary: "Rise in, or against, the Heavenly Demon Cult.",
+      conflicts: ["mode_saga", "mode_restore", "mode_regressor", "mode_wander", "mode_calamity"],
+      gm: { worldGuidance: "Heavenly Demon mode: the story turns on the demonic cult: its trials, its factions and its war with the righteous sects. Strength is respected, mercy is suspected, and betrayal is a tool everyone uses." },
+    },
+    {
+      id: "mode_wander",
+      label: "Mode: Wandering Swordsman",
+      summary: "Free roaming: inns, roads, duels and wine.",
+      conflicts: ["mode_saga", "mode_restore", "mode_regressor", "mode_demon", "mode_calamity"],
+      gm: { worldGuidance: "Wandering mode: no fixed main plot. Fill the roads with inns, escorts, duels, local troubles and strange encounters; let the player go where they like and let a bigger story grow only from what they choose." },
+    },
+    {
+      id: "mode_calamity",
+      label: "Mode: Blood and Calamity",
+      summary: "Brutal and deadly: the Calamity has begun.",
+      conflicts: ["mode_saga", "mode_restore", "mode_regressor", "mode_demon", "mode_wander"],
+      gm: { worldGuidance: "Calamity mode: the disaster has already started. Cities fall, sects scatter, supplies run short and death is real. Make danger constant and victories costly; allies can die." },
+    },
     {
       id: "hard",
       label: "Hard",
