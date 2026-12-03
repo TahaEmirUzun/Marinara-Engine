@@ -31,6 +31,13 @@ import { cn, getAvatarCropStyle } from "../../lib/utils";
 import type { CharacterSheetCard, GameCharacterSheetRuleset } from "./GameCharacterSheet";
 import { RulesetItemDetails } from "./GameInventory";
 import { voyageSectOffers, voyageSectRank, type VoyageSectOffer } from "./voyage-sect";
+import {
+  VOYAGE_MASTERY_LABELS,
+  voyageMasteryIndex,
+  voyageMasteryOf,
+  voyageTechniqueAtMastery,
+  type VoyageMastery,
+} from "./voyage-mastery";
 import { useRulesetDefinitionText } from "../../hooks/use-ruleset-text";
 import { rulesetCatalogQuery } from "../../hooks/use-capability-packages";
 
@@ -117,6 +124,11 @@ export interface VoyageRulesetPanelProps {
   onEditSheet?: () => void;
   /** Turns each technique still needs before it can be used again, by lower-case name. */
   cooldowns?: Record<string, number>;
+  /** P3-23: each learned technique's mastery (by lower-case name), and its breakthrough. */
+  techMastery?: {
+    map: Record<string, VoyageMastery>;
+    onBreakthrough: (name: string) => Promise<unknown> | void;
+  };
   /** P3-22: a full skill bar waits for a breakthrough roll; earlier failures per skill make it easier. */
   skillBreakthrough?: {
     fails: Record<string, number>;
@@ -580,7 +592,7 @@ function StatsTab({ ctx }: { ctx: PanelContext }) {
             <Bar value={breakthrough.value} min={breakthrough.min} max={breakthrough.max} color="#a78bfa" />
           </div>
           {(() => {
-            const speed = voyageCultivationSpeed(definition, ctx.build);
+            const speed = voyageCultivationSpeed(definition, ctx.build, ctx.techMastery?.map);
             const foundation = Number(fieldValue(ctx, "foundation") ?? 0) || 0;
             return (
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[0.75rem] text-white/55">
@@ -768,6 +780,7 @@ function SectTab({ ctx }: { ctx: PanelContext }) {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [kind, setKind] = useState<"all" | VoyageSectOffer["kind"]>("all");
+  const [openOffer, setOpenOffer] = useState<string | null>(null);
   const rank = voyageSectRank(sect.rankId);
   const realmIndex = voyageRealmIndex(definition, fieldValue(ctx, "realm"));
   const known = (((ctx.build as { lists?: Record<string, unknown> }).lists?.techniques ?? []) as Array<Record<string, unknown>>).map(
@@ -841,10 +854,31 @@ function SectTab({ ctx }: { ctx: PanelContext }) {
                   <div key={offer.key} className="rounded-xl bg-white/[0.04] p-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="text-sm font-medium" style={offer.tier ? { color: TIER_COLORS[offer.tier] } : undefined}>
+                        <div className="flex items-center gap-2 text-sm font-medium" style={offer.tier ? { color: TIER_COLORS[offer.tier] } : undefined}>
                           {offer.name}
+                          {offer.tier && (
+                            <span className="rounded-full bg-white/[0.07] px-2 py-0.5 text-[0.62rem] tracking-wide uppercase">{offer.tier}</span>
+                          )}
                         </div>
-                        {offer.note && <div className="mt-0.5 line-clamp-2 text-[0.75rem] text-white/55">{offer.note}</div>}
+                        {offer.note && (
+                          <div className={cn("mt-0.5 text-[0.75rem] text-white/55", openOffer !== offer.key && "line-clamp-2")}>{offer.note}</div>
+                        )}
+                        {offer.details && openOffer === offer.key && (
+                          <ul className="mt-1.5 space-y-0.5 text-[0.75rem] text-white/70">
+                            {offer.details.map((line) => (
+                              <li key={line}>{line}</li>
+                            ))}
+                          </ul>
+                        )}
+                        {offer.details && (
+                          <button
+                            type="button"
+                            className="mt-1 text-[0.72rem] text-sky-300 hover:text-sky-200"
+                            onClick={() => setOpenOffer(openOffer === offer.key ? null : offer.key)}
+                          >
+                            {openOffer === offer.key ? "Hide details" : "Details"}
+                          </button>
+                        )}
                         {offer.locked && <div className="mt-0.5 text-[0.75rem] text-rose-300/80">{offer.locked}</div>}
                       </div>
                       <ActionButton
@@ -1169,7 +1203,11 @@ export interface VoyageCultivationSpeed {
 
 /** How fast the player gathers qi before realm and stage slow it: the spirit root and the best
  *  cultivation method among the learned techniques. */
-export function voyageCultivationSpeed(definition: RulesetDefinition, build: RulesetSheetEnvelope["build"]): VoyageCultivationSpeed {
+export function voyageCultivationSpeed(
+  definition: RulesetDefinition,
+  build: RulesetSheetEnvelope["build"],
+  mastery?: Record<string, VoyageMastery>,
+): VoyageCultivationSpeed {
   const fields = (build as { fields?: Record<string, unknown> }).fields ?? {};
   const rootField = definition.sheet.fields?.find((f) => f.id === "spirit_root") as
     | { valueLabels?: Record<string, string>; default?: unknown }
@@ -1181,7 +1219,12 @@ export function voyageCultivationSpeed(definition: RulesetDefinition, build: Rul
   for (const row of rows) {
     const name = String(row.name ?? "");
     if (!MANUAL_WORDS.test(`${name} ${String(row.notes ?? "")}`)) continue;
-    const speed = MANUAL_SPEED[String(row.tier ?? "mortal")] ?? 1.2;
+    // P3-23: a mastered method gathers faster (its rank's speed bonus).
+    const bonus = voyageTechniqueAtMastery(
+      { power: 0, might: 0, rest: 0, qi: 0, stamina: 0, style: "method", tier: String(row.tier ?? "mortal") },
+      voyageMasteryOf(mastery, name).tier,
+    ).speedBonus;
+    const speed = Math.round(((MANUAL_SPEED[String(row.tier ?? "mortal")] ?? 1.2) + bonus) * 100) / 100;
     if (!manual || speed > manual.speed) manual = { name, speed };
   }
   return { total: Math.round(root.speed * (manual?.speed ?? 1) * 100) / 100, root, ...(manual ? { manual } : {}) };
@@ -1239,10 +1282,11 @@ export function voyageCultivationStep(
   live: RulesetLiveState | undefined,
   items: ReadonlyArray<RulesetSheetItem> | undefined,
   base: number,
+  mastery?: Record<string, VoyageMastery>,
 ): VoyageCultivationStep {
   const st = cultivationState(definition, build, live, items);
   if (!st.track) return { ops: [] };
-  const speed = voyageCultivationSpeed(definition, build).total;
+  const speed = voyageCultivationSpeed(definition, build, mastery).total;
   const pace = voyageCultivationPace(st.realmIndex, st.stage) * speed;
   const gain = base > 0 ? Math.max(1, Math.round(base * pace)) : 0;
   const total = st.track.value + gain;
@@ -1511,8 +1555,8 @@ function SkillsTab({ ctx }: { ctx: PanelContext }) {
       <SearchBox value={query} onChange={setQuery} placeholder="Search skills" />
       <p className="mt-3 text-[0.78rem] leading-relaxed text-white/50">
         Use puts the skill into your next action and rolls it. Train spends Stamina for practice; skills your path leans on and a
-        higher path affinity train faster. A full bar opens a rank breakthrough: a roll that gets harder with every rank, easier
-        after each failure; a failure costs half the bar.
+        higher path affinity train faster. A full bar opens a rank breakthrough: Adept is rolled at Normal, Expert at Hard, Master
+        at Heroic, Grandmaster at Heaven-Defying; each failure makes the next try a rung easier but costs half the bar.
       </p>
       {groups
         .filter((group) => group.skills.length)
@@ -1720,11 +1764,18 @@ function techniqueOf(row: Row) {
 function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
   const { ruleset, resolved, evaluated } = ctx;
   const definition = ruleset.definition;
-  const learned = rowsOf(ruleset.envelope, "techniques").map(techniqueOf);
+  // P3-23: a learned technique is shown and used at its mastery; a found one at Novice.
+  const withMastery = (t: ReturnType<typeof techniqueOf>, learnedOne: boolean) => {
+    const mastery = learnedOne ? voyageMasteryOf(ctx.techMastery?.map, t.name) : { tier: "novice", xp: 0 };
+    const eff = voyageTechniqueAtMastery(t, mastery.tier);
+    return { ...t, power: eff.power, might: eff.might, rest: eff.rest, qi: eff.qi, stamina: eff.stamina, mastery, perks: eff.perks, cap: eff.cap };
+  };
+  const learned = rowsOf(ruleset.envelope, "techniques").map((row) => withMastery(techniqueOf(row), true));
   const learnedNames = new Set(learned.map((t) => t.name.toLowerCase()));
   const locked = rowsOf(ruleset.envelope, "discovered")
-    .map(techniqueOf)
+    .map((row) => withMastery(techniqueOf(row), false))
     .filter((t) => !learnedNames.has(t.name.toLowerCase()));
+  const [busyTech, setBusyTech] = useState<string | null>(null);
   const realmIndex = evaluated.derived.realm_index ?? 0;
   const realmField = definition.sheet.fields?.find((f) => f.id === "realm") as
     | { values?: string[]; valueLabels?: Record<string, string> }
@@ -1738,7 +1789,7 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
   const [query, setQuery] = useState("");
   const match = (t: { name: string }) => !query.trim() || t.name.toLowerCase().includes(query.trim().toLowerCase());
 
-  const use = (t: ReturnType<typeof techniqueOf>) => {
+  const use = (t: (typeof learned)[number]) => {
     const qi = pool("qi");
     const stamina = pool("stamina");
     if (realmIndex < t.realm) {
@@ -1763,7 +1814,7 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
     ctx.onAction?.(`Use ${t.name} to `, { skill: t.skill, skillLabel: skillLabel(t.skill), source: t.name, bonus: t.power, might: t.might, restTurns: t.rest });
   };
 
-  const learn = async (t: ReturnType<typeof techniqueOf>) => {
+  const learn = async (t: (typeof learned)[number]) => {
     if (realmIndex < t.realm) return;
     const needs = voyageTechniqueNeeds(t.row, evaluated.skillTiers, definition.resolution.proficiencyTiers);
     if (!needs.ok) {
@@ -1785,7 +1836,7 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
     toast.success(`You learned ${t.name}.`);
   };
 
-  const card = (t: ReturnType<typeof techniqueOf>, isLocked = false) => {
+  const card = (t: (typeof learned)[number], isLocked = false) => {
     const needs = voyageTechniqueNeeds(t.row, evaluated.skillTiers, definition.resolution.proficiencyTiers);
     const realmOk = realmIndex >= t.realm && needs.ok;
     const mod = evaluated.skillMods[t.skill] ?? 0;
@@ -1798,6 +1849,11 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
           <span className="flex items-center gap-2">
             {isLocked && <Lock size={13} className="text-white/45" />}
             <span className={isLocked ? "text-white/60" : undefined}>{t.name}</span>
+            {!isLocked && (
+              <span className="rounded-full bg-white/[0.07] px-2 py-0.5 text-[0.65rem] tracking-wide text-white/60 uppercase">
+                {VOYAGE_MASTERY_LABELS[t.mastery.tier] ?? t.mastery.tier}
+              </span>
+            )}
           </span>
         }
         detail={
@@ -1828,6 +1884,50 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
             <span className="text-amber-300"> Recovering: {ctx.cooldowns?.[t.name.toLowerCase()]} turn(s).</span>
           )}
         </p>
+        {(() => {
+          const atCap = voyageMasteryIndex(t.mastery.tier) >= voyageMasteryIndex(t.cap);
+          const ready = !isLocked && !atCap && t.mastery.xp >= 99;
+          return (
+            <div className="mt-2.5 rounded-xl bg-white/[0.04] p-2.5">
+              <div className="flex items-center justify-between text-[0.75rem] text-white/60">
+                <span>
+                  Mastery: {isLocked ? "Novice once learned" : VOYAGE_MASTERY_LABELS[t.mastery.tier]} · this {t.tier} art can reach{" "}
+                  {VOYAGE_MASTERY_LABELS[t.cap]}
+                </span>
+                {!isLocked && (
+                  <span className={ready ? "text-amber-300" : undefined}>
+                    {atCap ? "Fully mastered" : ready ? "Ready to break through" : `${t.mastery.xp}%`}
+                  </span>
+                )}
+              </div>
+              {!isLocked && !atCap && (
+                <div className="mt-1.5 flex">
+                  <Bar value={t.mastery.xp} max={99} color="#f472b6" />
+                </div>
+              )}
+              <ul className="mt-2 space-y-0.5 text-[0.75rem]">
+                {t.perks.map((perk) => (
+                  <li key={perk.rank} className={perk.on ? "text-emerald-300" : "text-white/40"}>
+                    {perk.on ? "✓" : "○"} {VOYAGE_MASTERY_LABELS[perk.rank]}: {perk.text}
+                  </li>
+                ))}
+              </ul>
+              {ready && ctx.techMastery && (
+                <div className="mt-2 flex justify-end">
+                  <ActionButton
+                    disabled={ruleset.readOnly || busyTech !== null}
+                    onClick={() => {
+                      setBusyTech(t.name);
+                      void Promise.resolve(ctx.techMastery!.onBreakthrough(t.name)).finally(() => setBusyTech(null));
+                    }}
+                  >
+                    {busyTech === t.name ? "Rolling…" : `Break through to ${VOYAGE_MASTERY_LABELS[["untrained", "novice", "adept", "expert", "master", "grandmaster"][voyageMasteryIndex(t.mastery.tier) + 1] ?? ""] ?? "next"}`}
+                  </ActionButton>
+                </div>
+              )}
+            </div>
+          );
+        })()}
         <div className="mt-3 flex justify-end">
           {isLocked ? (
             <ActionButton disabled={!realmOk || ruleset.readOnly} onClick={() => void learn(t)}>

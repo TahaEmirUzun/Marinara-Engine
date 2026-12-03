@@ -45,6 +45,8 @@ export interface VoyageSectOffer {
   rank?: string;
   /** Why it cannot be bought yet. */
   locked?: string;
+  /** P3-23: what it is, line by line, for the pavilion's detail view. */
+  details?: string[];
 }
 
 /** Cultivation sessions one rental of a Spirit Peak cave lasts. */
@@ -93,7 +95,17 @@ export function voyageSectOffers(input: {
     note: `${VOYAGE_CAVE_SESSIONS} cultivation sessions in a qi-rich cave: qi gathers 1.5x faster, and a breakthrough there counts as a qi-rich place.`,
   });
   for (const book of input.items) {
-    const data = (book.entry as { item?: { category?: string; rarity?: string; cost?: { amount?: number } } }).item;
+    const data = (book.entry as {
+      item?: {
+        category?: string;
+        rarity?: string;
+        cost?: { amount?: number };
+        stats?: Record<string, unknown>;
+        slots?: Record<string, number>;
+        worn?: { modifiers?: Array<{ skills?: string[]; flat?: number }> };
+        use?: { restore?: { pool?: string; amount?: { dice?: string } }; kind?: string };
+      };
+    }).item;
     const tier = data?.rarity ?? "mortal";
     const cost = Number(data?.cost?.amount ?? 0);
     if (!cost || !rank.tiers.includes(tier) || book.entry.id === "disciple-token") continue;
@@ -106,6 +118,7 @@ export function voyageSectOffers(input: {
       note: book.entry.summary ?? "",
       tier,
       item: book.item,
+      details: itemDetails(data, tier),
     });
   }
   const known = new Set(input.known.map((name) => name.toLowerCase()));
@@ -130,6 +143,7 @@ export function voyageSectOffers(input: {
       note: String(row.notes ?? entry.summary ?? ""),
       tier,
       row,
+      details: techniqueDetails(row, tier),
       ...(needs > input.realmIndex
         ? { locked: "Your realm is too low to grasp it yet." }
         : rankLock(row)
@@ -138,4 +152,48 @@ export function voyageSectOffers(input: {
     });
   }
   return offers;
+}
+
+const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const words = (id: string) => id.replace(/_/g, " ");
+
+function itemDetails(
+  data:
+    | {
+        category?: string;
+        stats?: Record<string, unknown>;
+        slots?: Record<string, number>;
+        worn?: { modifiers?: Array<{ skills?: string[]; flat?: number }> };
+        use?: { restore?: { pool?: string; amount?: { dice?: string } }; kind?: string };
+      }
+    | undefined,
+  tier: string,
+): string[] {
+  const lines: string[] = [];
+  const grade = typeof data?.stats?.grade === "string" ? `${cap(data.stats.grade)} ` : "";
+  lines.push(`Grade: ${grade}${cap(tier)} · ${cap(data?.category ?? "item")}`);
+  const stats = Object.entries(data?.stats ?? {}).filter(([key]) => key !== "grade");
+  if (stats.length) lines.push(stats.map(([key, value]) => `${cap(words(key))} ${String(value)}`).join(", "));
+  const slots = Object.keys(data?.slots ?? {});
+  if (slots.length) lines.push(`Worn on: ${slots.map(words).join(", ")}`);
+  for (const mod of data?.worn?.modifiers ?? [])
+    if (mod.skills?.length && mod.flat) lines.push(`While worn: +${mod.flat} to ${mod.skills.map(words).join(", ")} checks`);
+  const restore = data?.use?.restore;
+  if (restore?.pool) lines.push(`Use: restores ${restore.amount?.dice ?? "some"} ${restore.pool}`);
+  return lines;
+}
+
+const MASTERY_CAP_LABEL: Record<string, string> = { mortal: "Adept", spirit: "Expert", earth: "Master", immortal: "Grandmaster", heaven: "Grandmaster" };
+
+function techniqueDetails(row: Record<string, unknown>, tier: string): string[] {
+  const lines = [`Grade: ${cap(tier)} · ${cap(String(row.style ?? "technique"))} · ${cap(words(String(row.skill ?? "")))}`];
+  const power = Number(row.power) || 0;
+  lines.push(
+    `Power ${power} (${Math.floor(power / 3)} rung${Math.floor(power / 3) === 1 ? "" : "s"} easier) · Might ${Number(row.might) || 0} · rests ${Number(row.rest) || 0} turn(s)`,
+  );
+  lines.push(`Costs ${Number(row.qi) || 0} Qi, ${Number(row.stamina) || 0} Stamina`);
+  const [skill, rank] = String(row.needs ?? "").split(":");
+  if (skill && rank) lines.push(`Needs ${cap(rank)} ${words(skill)}`);
+  lines.push(`Mastery can reach ${MASTERY_CAP_LABEL[tier] ?? "Adept"}`);
+  return lines;
 }

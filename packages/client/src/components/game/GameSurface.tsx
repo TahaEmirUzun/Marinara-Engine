@@ -317,6 +317,17 @@ import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
 import { reputationLabel } from "./reputation-label";
 import { voyageAwardTitles, type VoyageDeeds } from "./voyage-titles";
 import { VOYAGE_CAVE_SESSIONS, voyageSectRank, type VoyageSectOffer } from "./voyage-sect";
+import {
+  VOYAGE_MASTERY_CAP,
+  VOYAGE_MASTERY_LABELS,
+  VOYAGE_MASTERY_RANKS,
+  voyageMasteryGain,
+  voyageMasteryIndex,
+  voyageMasteryOf,
+  voyageRankBreakthroughRung,
+  voyageTechniqueAtMastery,
+  type VoyageMastery,
+} from "./voyage-mastery";
 import { VOYAGE_FIGHT_WORDS, VOYAGE_SCENE_ATTACK, voyageDamageType, voyageDamageTypeOf, voyagePlayerResists, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
 import { VoyageRulesetPanel, voyageTechniqueStats, voyageTechniqueNeeds, voyageTechniqueRungs, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, VOYAGE_REALM_TITLES, voyageFoundationEase, voyageAgePenalty, voyageLifespan, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
@@ -8779,10 +8790,9 @@ function GameSurfaceComponent({
       const meta = (typeof cached?.metadata === "string" ? JSON.parse(cached.metadata) : (cached?.metadata ?? {})) as Record<string, unknown>;
       const allFails = { ...((meta.voyageSkillFails as Record<string, number> | undefined) ?? {}) };
       const fails = Math.min(3, Number(allFails[skillId] ?? 0) || 0);
-      const normal = Math.max(0, ladder.findIndex((step) => step.label.toLowerCase() === "normal"));
-      const rung = Math.max(1, Math.min(ladder.length - 1, normal + (tierIndex - 1) - fails));
-      const difficulty = ladder[rung]?.label ?? "Normal";
       const target = tiers[tierIndex + 1]!;
+      const rung = voyageRankBreakthroughRung(ladder, target.id, fails);
+      const difficulty = ladder[rung]?.label ?? "Normal";
       let result: import("@marinara-engine/shared").SkillCheckResult;
       try {
         ({ result } = await skillCheck.mutateAsync({ chatId: activeChatId, skill: skill.label, difficulty }));
@@ -8815,6 +8825,58 @@ function GameSurfaceComponent({
       }
       await api
         .patch(`/chats/${activeChatId}/metadata`, { voyageSkillFails: allFails })
+        .then(() => queryClient.invalidateQueries({ queryKey: chatKeys.detail(activeChatId) }))
+        .catch(() => undefined);
+    },
+    [activeChatId, queryClient, skillCheck],
+  );
+
+  // Fork voyage-ui (P3-23): a technique's mastery breaks through as a skill's rank does, rolled with
+  // the technique's own skill; a grade's cap stops it.
+  const handleVoyageTechniqueBreakthrough = useCallback(
+    async (name: string) => {
+      if (!activeChatId) return;
+      const playerId = partyMembersRef.current.find((member) => member.id.startsWith("persona:"))?.id ?? partyMembersRef.current[0]?.id;
+      const sheet = rulesetSheetForRef.current?.(playerId ?? null);
+      if (sheet?.status !== "ok" || !sheet.envelope || sheet.readOnly) return;
+      const rows = ((sheet.envelope.build as { lists?: Record<string, unknown> }).lists?.techniques ?? []) as Array<Record<string, unknown>>;
+      const row = rows.find((one) => String(one.name ?? "").toLowerCase() === name.toLowerCase());
+      if (!row) return;
+      const cached = queryClient.getQueryData(chatKeys.detail(activeChatId)) as { metadata?: unknown } | undefined;
+      const meta = (typeof cached?.metadata === "string" ? JSON.parse(cached.metadata) : (cached?.metadata ?? {})) as Record<string, unknown>;
+      const map = { ...((meta.voyageTechMastery as Record<string, VoyageMastery> | undefined) ?? {}) };
+      const now = voyageMasteryOf(map, name);
+      const cap = VOYAGE_MASTERY_CAP[String(row.tier ?? "mortal")] ?? "adept";
+      const index = voyageMasteryIndex(now.tier);
+      if (now.xp < 99 || index >= voyageMasteryIndex(cap)) return;
+      const target = VOYAGE_MASTERY_RANKS[index + 1]!;
+      const ladder = sheet.definition.resolution.difficultyLadder ?? [];
+      const rung = voyageRankBreakthroughRung(ladder, target, now.fails ?? 0);
+      const difficulty = ladder[rung]?.label ?? "Normal";
+      const skill = sheet.definition.sheet.skills.find((one) => one.id === String(row.skill ?? ""));
+      let result: import("@marinara-engine/shared").SkillCheckResult;
+      try {
+        ({ result } = await skillCheck.mutateAsync({ chatId: activeChatId, skill: skill?.label ?? "Qi Control", difficulty }));
+      } catch {
+        toast.error("The mastery roll failed to run; nothing changed.");
+        return;
+      }
+      setPendingSkillChecks((pending) => [...pending, result]);
+      const band = result.outcome ?? (result.success ? "Success" : "Failure");
+      const won = result.success && !/mixed/i.test(band);
+      const label = VOYAGE_MASTERY_LABELS[target] ?? target;
+      if (won) {
+        map[name.toLowerCase()] = { tier: target, xp: 0 };
+        const perk = voyageTechniqueAtMastery({ power: 0, might: 0, rest: 0, qi: 0, stamina: 0, style: String(row.style ?? ""), tier: String(row.tier ?? "mortal") }, target).perks.find((p) => p.rank === target);
+        toast.success(`${name} mastered to ${label}! (${difficulty}, ${band})`, perk ? { description: perk.text } : undefined);
+        voyageNoteRef.current += `\n[Technique mastery already rolled: ${name} rose to ${label} (${band} against ${difficulty})${perk ? `; it now gives ${perk.text}` : ""}. Show the new understanding of the art.]`;
+      } else {
+        map[name.toLowerCase()] = { tier: now.tier, xp: Math.floor(now.xp / 2), fails: (now.fails ?? 0) + 1 };
+        toast.error(`${name}: the breakthrough to ${label} failed (${difficulty}, ${band}). Half the mastery is lost; the next try is easier.`);
+        voyageNoteRef.current += `\n[Technique mastery already rolled: ${name} failed to reach ${label} (${band} against ${difficulty}). Show the art slipping from the grasp.]`;
+      }
+      await api
+        .patch(`/chats/${activeChatId}/metadata`, { voyageTechMastery: map })
         .then(() => queryClient.invalidateQueries({ queryKey: chatKeys.detail(activeChatId) }))
         .catch(() => undefined);
     },
@@ -12178,12 +12240,16 @@ function GameSurfaceComponent({
       const abilities: VoyageShortcutEntry[] = techniqueRows.map((row, index) => {
         const name = String(row.name ?? "Technique");
         const skill = typeof row.skill === "string" ? row.skill : "qi_control";
-        const { power, might, rest } = voyageTechniqueStats(row);
+        const eff = voyageTechniqueAtMastery(
+          { ...voyageTechniqueStats(row), qi: Number(row.qi ?? 0), stamina: Number(row.stamina ?? 0), style: String(row.style ?? ""), tier: String(row.tier ?? "mortal") },
+          voyageMasteryOf(chatMeta.voyageTechMastery as Record<string, VoyageMastery> | undefined, name).tier,
+        );
+        const { power, might, rest } = eff;
         const rungs = voyageTechniqueRungs(power);
         return {
           key: `tech:${index}:${name}`,
           label: `${name} (${sign(evaluated.skillMods[skill] ?? 0)}${rungs > 0 ? `, ${rungs} easier` : ""})`,
-          detail: `${Number(row.qi ?? 0)} Qi · ${Number(row.stamina ?? 0)} Stamina${might > 0 ? ` · Might ${might}` : ""}`,
+          detail: `${eff.qi} Qi · ${eff.stamina} Stamina${might > 0 ? ` · Might ${might}` : ""}`,
           insert: `Use ${name} to `,
           // P3-22: a technique the skill's rank cannot carry yet adds its words only; the turn says why.
           check: voyageTechniqueNeeds(row, evaluated.skillTiers, definition.resolution.proficiencyTiers).ok
@@ -12262,7 +12328,7 @@ function GameSurfaceComponent({
         };
       });
     return { abilities, skills, items };
-  }, [voyagePlayerCard, voyagePlayerRuleset, inventoryItems]);
+  }, [voyagePlayerCard, voyagePlayerRuleset, inventoryItems, chatMeta.voyageTechMastery]);
   const voyageActionBar = (
     <VoyageActionBar
       objective={voyageObjective?.objective ?? null}
@@ -12866,7 +12932,10 @@ function GameSurfaceComponent({
           const techEvaluated = evaluateRulesetSheet(techSheet.definition, techSheet.envelope!.build, readRulesetLive(techSheet.definition, techSheet.envelope!.build, techSheet.live, techSheet.items));
           const needs = voyageTechniqueNeeds(row, techEvaluated.skillTiers, techSheet.definition.resolution.proficiencyTiers);
           if (needs.ok) {
-            const { power, might, rest } = voyageTechniqueStats(row);
+            const { power, might, rest } = voyageTechniqueAtMastery(
+              { ...voyageTechniqueStats(row), qi: 0, stamina: 0, style: String(row.style ?? ""), tier: String(row.tier ?? "mortal") },
+              voyageMasteryOf(chatMeta.voyageTechMastery as Record<string, VoyageMastery> | undefined, String(row.name)).tier,
+            );
             typedTechnique = { skill: rowSkill.id, skillLabel: rowSkill.label, source: String(row.name), bonus: power, might, restTurns: rest };
           } else toast.warning(`${String(row.name)} needs ${needs.text} ${rowSkill.label}; you make the move without it.`);
         }
@@ -13081,11 +13150,17 @@ function GameSurfaceComponent({
           nextFoe = voyageFoe.idle >= 2 ? null : { ...voyageFoe, idle: voyageFoe.idle + 1 };
         }
         // Skill practice by band, the way Voyage pays skill XP on every use.
-        const gain = /critical success/i.test(band) ? 12 : /great/i.test(band) ? 9 : result.success ? 6 : 3;
+        const baseGain = /critical success/i.test(band) ? 12 : /great/i.test(band) ? 9 : result.success ? 6 : 3;
         const player = partyMembers.find((member) => member.id.startsWith("persona:"));
         const sheet = rulesetSheetFor(player?.id ?? partyMembers[0]?.id);
         if (sheet?.status === "ok" && sheet.envelope && skills.some((skill) => skill.id === check.skill)) {
           const build = sheet.envelope.build;
+          // P3-23: a higher rank learns more slowly from plain use.
+          const skillTierIndex = Math.max(
+            0,
+            definition.resolution.proficiencyTiers.findIndex((tier) => tier.id === (build as { skills?: Record<string, string> }).skills?.[check.skill]),
+          );
+          const gain = Math.max(1, Math.round(baseGain * (1 - 0.12 * Math.max(0, skillTierIndex - 1))));
           const before = readRulesetLive(definition, build, sheet.live, sheet.items).progress?.[check.skill] ?? 0;
           const ops: RulesetSheetOp[] = [{ op: "practice", skill: check.skill, to: Math.min(99, before + gain) }];
           // A technique's Qi and Stamina are paid as it is used.
@@ -13094,8 +13169,26 @@ function GameSurfaceComponent({
               Record<string, unknown>
             >;
             const row = rows.find((one) => String(one.name ?? "").toLowerCase() === check.source!.toLowerCase());
-            if (row && resting === 0 && Number(row.qi) > 0) ops.push({ op: "spend", pool: "qi", amount: Number(row.qi) });
-            if (row && resting === 0 && Number(row.stamina) > 0) ops.push({ op: "spend", pool: "stamina", amount: Number(row.stamina) });
+            const masteryMap = { ...((chatMeta.voyageTechMastery as Record<string, VoyageMastery> | undefined) ?? {}) };
+            const mastery = row ? voyageMasteryOf(masteryMap, String(row.name)) : null;
+            const cost = row
+              ? voyageTechniqueAtMastery(
+                  { ...voyageTechniqueStats(row), qi: Number(row.qi) || 0, stamina: Number(row.stamina) || 0, style: String(row.style ?? ""), tier: String(row.tier ?? "mortal") },
+                  mastery!.tier,
+                )
+              : null;
+            if (row && cost && resting === 0 && cost.qi > 0) ops.push({ op: "spend", pool: "qi", amount: cost.qi });
+            if (row && cost && resting === 0 && cost.stamina > 0) ops.push({ op: "spend", pool: "stamina", amount: cost.stamina });
+            // P3-23: using a technique masters it, up to its grade's cap; a full bar waits for a breakthrough.
+            if (row && mastery && resting === 0) {
+              const cap = VOYAGE_MASTERY_CAP[String(row.tier ?? "mortal")] ?? "adept";
+              if (voyageMasteryIndex(mastery.tier) < voyageMasteryIndex(cap) && mastery.xp < 99) {
+                const xp = Math.min(99, mastery.xp + voyageMasteryGain(band, result.success, String(row.tier ?? "mortal")));
+                masteryMap[String(row.name).toLowerCase()] = { ...mastery, xp };
+                void api.patch(`/chats/${activeChatId}/metadata`, { voyageTechMastery: masteryMap }).catch(() => undefined);
+                if (xp >= 99) toast.info(`${String(row.name)}: mastery full. Break through in Abilities.`);
+              }
+            }
           }
           if (voyagePendingHarm) {
             const health = readRulesetLive(definition, build, sheet.live, sheet.items).pools.find((p) => p.key === "health");
@@ -13149,7 +13242,14 @@ function GameSurfaceComponent({
           const step =
             check.source === "Breakthrough"
               ? voyageBreakthroughStep(definition, build, live, sheet.items, won)
-              : voyageCultivationStep(definition, build, live, sheet.items, inCave && cultivating ? Math.round(base * 1.5) : base);
+              : voyageCultivationStep(
+                  definition,
+                  build,
+                  live,
+                  sheet.items,
+                  inCave && cultivating ? Math.round(base * 1.5) : base,
+                  chatMeta.voyageTechMastery as Record<string, VoyageMastery> | undefined,
+                );
           for (const op of step.ops) {
             const applied = applyRulesetSheetOp(definition, build, live, op, undefined, sheet.items);
             if (applied.ok) live = applied.live;
@@ -13231,6 +13331,7 @@ function GameSurfaceComponent({
       commitInventory,
       chatMeta.voyageBreakthroughFails,
       chatMeta.voyageCaveSessions,
+      chatMeta.voyageTechMastery,
     ],
   );
 
@@ -15444,6 +15545,14 @@ function GameSurfaceComponent({
                                 onSetQuantity={handleSetInventoryStackQuantity}
                                 onAction={handleVoyageAction}
                                 cooldowns={voyageCooldowns}
+                                techMastery={
+                                  voyageCharacterId.startsWith("persona:")
+                                    ? {
+                                        map: (chatMeta.voyageTechMastery as Record<string, VoyageMastery> | undefined) ?? {},
+                                        onBreakthrough: handleVoyageTechniqueBreakthrough,
+                                      }
+                                    : undefined
+                                }
                                 skillBreakthrough={
                                   voyageCharacterId.startsWith("persona:")
                                     ? {
