@@ -315,7 +315,7 @@ import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
 import { reputationLabel } from "./reputation-label";
-import { VOYAGE_FIGHT_WORDS, VOYAGE_SCENE_ATTACK, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
+import { VOYAGE_FIGHT_WORDS, VOYAGE_SCENE_ATTACK, voyageDamageType, voyagePlayerResists, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
 import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageFoundationEase, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
@@ -12796,14 +12796,26 @@ function GameSurfaceComponent({
               gameDifficulty,
               (Array.isArray(chatMeta.gameNpcs) ? (chatMeta.gameNpcs as GameNpc[]) : []).map((npc) => npc.name),
             );
-          if (!voyageFoe)
-            outcomeLine += `\n[A fight begins: ${foe.name}, a ${foe.tier} foe with ${foe.maxHp} health.]`;
+          if (!voyageFoe) {
+            const foeNotes = [
+              foe.weak?.length ? `weak to ${foe.weak.join(", ")}` : "",
+              foe.resist?.length ? `resists ${foe.resist.join(", ")}` : "",
+              foe.immune?.length ? `immune to ${foe.immune.join(", ")}` : "",
+            ].filter(Boolean);
+            outcomeLine += `\n[A fight begins: ${foe.name}, a ${foe.tier} foe with ${foe.maxHp} health${foeNotes.length ? `; ${foeNotes.join("; ")}` : ""}.]`;
+          }
+          const fightSheet = rulesetSheetFor(partyMembers.find((member) => member.id.startsWith("persona:"))?.id ?? partyMembers[0]?.id);
           const turn = voyageFightTurn({
             foe,
             band,
             techniquePower: resting > 0 ? 0 : (check.bonus ?? 0),
             playerMax: healthNow.max,
             harmMult: rungMult * gameMult,
+            damageType: voyageDamageType(check.source ? `${check.source} ${message}` : message),
+            playerResists: voyagePlayerResists(
+              ((((fightSheet?.status === "ok" ? fightSheet.envelope?.build : null) as { lists?: Record<string, unknown> } | null)
+                ?.lists?.traits ?? []) as Array<Record<string, unknown>>).map((row) => String(row.name ?? "")),
+            ),
           });
           nextFoe = turn.foe;
           fightQi = turn.qiReward;

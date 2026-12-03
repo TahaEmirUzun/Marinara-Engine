@@ -18,6 +18,11 @@ export interface VoyageFoe {
   strongRest: number;
   /** Turns in a row with no fight in the player's words or the scene; at 3 the foe is let go. */
   idle: number;
+  /** Damage types it takes more, less or nothing from, and the kind of harm it deals. */
+  weak?: string[];
+  resist?: string[];
+  immune?: string[];
+  attackType?: string;
 }
 
 /** Per tier: health as a share of the player's maximum, the power of its strong technique (rest =
@@ -87,6 +92,7 @@ export function voyageNewFoe(
   return {
     id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
     name: named ?? scene.split("\n").map(voyageFoeName).find((name) => name !== "Foe") ?? "Foe",
+    ...voyageFoeTraits(`${named ?? scene.split("\n").map(voyageFoeName).find((name) => name !== "Foe") ?? ""} ${firstLine}`),
     tier,
     hp: maxHp,
     maxHp,
@@ -110,14 +116,70 @@ export interface VoyageFightTurn {
  * technique); a poor one lets the foe answer. The foe's heavy blows (Failure, Critical Failure) need
  * its strong technique, which then rests like the player's; while it rests the foe can only graze.
  */
+// ── Damage types (P3-14) ──
+// A technique's damage type is read from its name and notes; a foe's weaknesses and resistances from
+// what it is. Weak takes half again, resist half, immune nothing: the wuxia staples (fire against ice
+// and beasts, holy light against ghosts and demons, blades skidding off iron puppets).
+const DAMAGE_WORDS: Array<[string, RegExp]> = [
+  ["fire", /\b(fire|flame|blaz|ember|sun|phoenix|burn|vermilion|scorch)/i],
+  ["ice", /\b(ice|frost|frozen|snow|cold|glacier)/i],
+  ["lightning", /\b(thunder|lightning|storm)/i],
+  ["poison", /\b(poison|venom|toxic|plague)/i],
+  ["soul", /\b(soul|ghost|spirit sense|divine sense|mind)/i],
+  ["holy", /\b(holy|buddha|golden light|purif|righteous|lotus light|vajra)/i],
+  ["blood", /\b(blood|demon claw|devour)/i],
+  ["sword qi", /\b(sword qi|sword intent|sword light)/i],
+  ["pierce", /\b(needle|spear|arrow|thrust|pierc|finger)/i],
+  ["blunt", /\b(palm|fist|stomp|mountain|hammer|elephant)/i],
+  ["slash", /\b(sword|blade|saber|slash|claw|cut)/i],
+];
+export function voyageDamageType(text: string): string {
+  return DAMAGE_WORDS.find(([, words]) => words.test(text))?.[0] ?? "blunt";
+}
+const FOE_KINDS: Array<{ words: RegExp; weak?: string[]; resist?: string[]; immune?: string[]; attack: string }> = [
+  { words: /\b(ghost|wraith|specter|spectre|corpse|undead|zombie|jiangshi|phantom)/i, weak: ["holy", "fire"], resist: ["slash", "pierce", "blunt"], immune: ["poison"], attack: "soul" },
+  { words: /\b(puppet|golem|statue|construct|iron guard)/i, weak: ["blunt", "lightning"], resist: ["slash", "pierce", "sword qi"], immune: ["poison", "soul"], attack: "blunt" },
+  { words: /\b(ice|frost|snow|glacier)\b/i, weak: ["fire"], resist: ["ice"], attack: "ice" },
+  { words: /\b(fire|flame|lava|ember|phoenix)\b/i, weak: ["ice"], resist: ["fire"], attack: "fire" },
+  { words: /\b(demon|demonic|devil|blood cult|heavenly demon)/i, weak: ["holy"], resist: ["blood"], attack: "blood" },
+  { words: /\b(serpent|snake|scorpion|spider|toad|centipede)/i, weak: ["fire"], immune: ["poison"], attack: "poison" },
+  { words: /\b(beast|tiger|wolf|boar|bear|ape|rat|hound|leopard|eagle)/i, weak: ["fire"], resist: ["blunt"], attack: "slash" },
+];
+/** What a foe is weak to, resists and deals, from its name and how the scene describes it. */
+export function voyageFoeTraits(text: string): Pick<VoyageFoe, "weak" | "resist" | "immune" | "attackType"> {
+  const kind = FOE_KINDS.find((one) => one.words.test(text));
+  if (!kind) return { attackType: voyageDamageType(text) };
+  return {
+    ...(kind.weak ? { weak: kind.weak } : {}),
+    ...(kind.resist ? { resist: kind.resist } : {}),
+    ...(kind.immune ? { immune: kind.immune } : {}),
+    attackType: kind.attack,
+  };
+}
+/** The player's own resistances, from their traits (a poison-steeped body, an iron body ...). */
+export function voyagePlayerResists(traitNames: string[]): string[] {
+  const all = traitNames.join(" ").toLowerCase();
+  const out: string[] = [];
+  if (/poison/.test(all)) out.push("poison");
+  if (/iron body|vajra|iron skin/.test(all)) out.push("blunt", "slash");
+  if (/frozen qi|frost/.test(all)) out.push("ice");
+  if (/blazing qi/.test(all)) out.push("fire");
+  if (/spirit eyes|sealed by a master|soul/.test(all)) out.push("soul");
+  return out;
+}
+
 export function voyageFightTurn(input: {
   foe: VoyageFoe;
   band: string;
   techniquePower: number;
   playerMax: number;
   harmMult: number;
+  /** The damage type of the player's strike, and what the player resists. */
+  damageType?: string;
+  playerResists?: string[];
 }): VoyageFightTurn {
   const { band, techniquePower, playerMax, harmMult } = input;
+  const type = input.damageType ?? "blunt";
   const foe = { ...input.foe, idle: 0, strongRest: Math.max(0, input.foe.strongRest - 1) };
   const lines: string[] = [];
   const hitShare = /critical success/i.test(band)
@@ -131,9 +193,11 @@ export function voyageFightTurn(input: {
           : 0;
   let foeDamage = 0;
   if (hitShare > 0) {
-    foeDamage = Math.max(1, Math.round(playerMax * hitShare * (1 + 0.1 * Math.max(0, techniquePower))));
+    const typeMult = foe.immune?.includes(type) ? 0 : foe.weak?.includes(type) ? 1.5 : foe.resist?.includes(type) ? 0.5 : 1;
+    const note = typeMult === 0 ? `, ${type}: no effect` : typeMult > 1 ? `, ${type}: a weakness` : typeMult < 1 ? `, ${type}: resisted` : "";
+    foeDamage = typeMult === 0 ? 0 : Math.max(1, Math.round(playerMax * hitShare * (1 + 0.1 * Math.max(0, techniquePower)) * typeMult));
     foe.hp = Math.max(0, foe.hp - foeDamage);
-    lines.push(`${foe.name} (${foe.tier}) takes ${foeDamage} damage: ${foe.hp}/${foe.maxHp} health left.`);
+    lines.push(`${foe.name} (${foe.tier}) takes ${foeDamage} ${type} damage${note}: ${foe.hp}/${foe.maxHp} health left.`);
   }
   let harm = /critical failure/i.test(band) ? 0.25 : /^failure$/i.test(band) ? 0.15 : /mixed/i.test(band) ? 0.08 : 0;
   const heavy = harm > 0.08;
@@ -145,7 +209,10 @@ export function voyageFightTurn(input: {
     foe.strongRest = rest;
     if (rest > 0) lines.push(`${foe.name} spends its strong technique; it needs ${rest} turn${rest === 1 ? "" : "s"} to use it again.`);
   }
-  const playerDamage = foe.hp > 0 && harm > 0 ? Math.max(1, Math.round(playerMax * harm * harmMult)) : 0;
+  const resisted = !!foe.attackType && !!input.playerResists?.includes(foe.attackType);
+  const playerDamage =
+    foe.hp > 0 && harm > 0 ? Math.max(1, Math.round(playerMax * harm * harmMult * (resisted ? 0.6 : 1))) : 0;
+  if (resisted && playerDamage > 0) lines.push(`The player resists ${foe.attackType} harm: the blow is softened.`);
   if (foe.hp <= 0) {
     lines.push(`${foe.name} is defeated. Narrate the victory; the fight is over.`);
     return { foe: null, playerDamage: 0, qiReward: TIERS[foe.tier].qi, defeated: true, lines };
