@@ -315,7 +315,7 @@ import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
 import { VOYAGE_FIGHT_WORDS, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
-import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageFoundationEase, voyageGuessCheck, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
+import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageFoundationEase, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
 import { GameProgressClocks } from "./GameProgressClocks";
@@ -12575,6 +12575,10 @@ function GameSurfaceComponent({
           }
         }
       }
+      // A rest (the sheet's Meditate or Seclusion button, or written out) recovers once the turn is
+      // answered; meditating also rolls Qi Control, so it gathers a little qi as any meditation does.
+      const restId = picked?.rest ?? (picked ? null : voyageTypedRest(message));
+      if (restId && !guessed) guessed = { skill: "qi_control", skillLabel: "Qi Control" };
       if (!guessed) {
         if (Object.keys(voyageCooldowns).length > 0) {
           setVoyageCooldowns(cooldowns);
@@ -12589,6 +12593,18 @@ function GameSurfaceComponent({
       if (sourceKey && resting === 0) {
         const turns = voyageTechniqueCooldown(check.bonus ?? 0);
         if (turns > 0) cooldowns[sourceKey] = turns;
+      }
+      // No rest mid-fight or during a breakthrough, and none sooner than the rest allows.
+      let restNow: string | null = null;
+      if (restId && guessed.source !== "Breakthrough") {
+        const wait = voyageCooldowns[`rest:${restId}`] ?? 0;
+        if (voyageFoe) toast.error(`No time to rest: ${voyageFoe.name} is still here.`);
+        else if (wait > 0)
+          toast.error(`Rested just now: no recovery this time; ${wait - 1 > 0 ? `${wait - 1} more turn${wait - 1 === 1 ? "" : "s"}` : "the next rest helps"}.`);
+        else {
+          restNow = restId;
+          cooldowns[`rest:${restId}`] = VOYAGE_REST_TURNS[restId] ?? 2;
+        }
       }
       setVoyageCooldowns(cooldowns);
       void api.patch(`/chats/${activeChatId}/metadata`, { voyageCooldowns: cooldowns }).catch(() => undefined);
@@ -12802,7 +12818,18 @@ function GameSurfaceComponent({
         setVoyageFoe(nextFoe);
         void api.patch(`/chats/${activeChatId}/metadata`, { voyageFoe: nextFoe }).catch(() => undefined);
       }
-      return handleSendGameTurn(`${message}${outcomeLine}`, attachments, options);
+      if (restNow)
+        outcomeLine += `\n[Rest: the game restores qi, stamina and health itself once this turn is told; narrate the rest without numbers.]`;
+      const sent = await handleSendGameTurn(`${message}${outcomeLine}`, attachments, options);
+      if (restNow) {
+        // The sheet as it stands after the Game Master's turn, so the rest lands on the latest pools.
+        const player = partyMembers.find((member) => member.id.startsWith("persona:"));
+        const sheet = (rulesetSheetForRef.current ?? rulesetSheetFor)(player?.id ?? partyMembers[0]?.id);
+        const restLabel = definition.rests?.find((r) => r.id === restNow)?.label ?? "Rest";
+        const note = sheet?.status === "ok" && sheet.onRest ? await sheet.onRest(restNow) : null;
+        if (note) toast.success(`${restLabel}: ${note}`);
+      }
+      return sent;
     },
     [
       activeChatId,

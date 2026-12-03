@@ -627,9 +627,9 @@ const ruleset = {
       id: "meditate",
       label: "Meditate",
       restore: [
-        { pool: "qi", to: "max" },
-        { pool: "stamina", to: "max" },
-        { pool: "health", by: { fractionOfMax: 0.25 } },
+        { pool: "qi", by: { fractionOfMax: 0.4 } },
+        { pool: "stamina", by: { fractionOfMax: 0.5 } },
+        { pool: "health", by: { fractionOfMax: 0.1 } },
       ],
       clear: { conditions: ["exhausted"] },
     },
@@ -639,9 +639,9 @@ const ruleset = {
       restore: [
         { pool: "qi", to: "max" },
         { pool: "stamina", to: "max" },
-        { pool: "health", to: "max" },
+        { pool: "health", by: { fractionOfMax: 0.5 } },
       ],
-      clear: { conditions: ["exhausted", "injured_meridians", "poisoned"] },
+      clear: { conditions: ["exhausted", "injured_meridians"] },
     },
   ],
   gm: {

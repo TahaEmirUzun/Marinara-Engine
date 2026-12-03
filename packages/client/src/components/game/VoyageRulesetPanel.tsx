@@ -79,7 +79,26 @@ export interface VoyageCheckPick {
   bonus?: number;
   /** A training session: no roll; practice is paid once the message is sent and answered. */
   train?: boolean;
+  /** A rest (the ruleset's rest id): it recovers once the message is sent and answered. */
+  rest?: string;
 }
+
+/** Turns a rest waits before it recovers again: a short meditation every other turn, days of
+ *  seclusion far less often (Voyage's rests take story time; Tale of Immortal's recovery is slow). */
+export const VOYAGE_REST_TURNS: Record<string, number> = { meditate: 2, seclusion: 6 };
+
+/** What the player writes for a rest, and the rest it is. */
+export function voyageTypedRest(text: string): string | null {
+  if (/(closed-door|seclusion|secluded cultivation for (days|weeks))/i.test(text)) return "seclusion";
+  if (/(meditat(e|es|ed|ing)|rest(ed|ing)? (a while|for a while|up)|take a rest|recuperat(e|es|ed|ing)|catch my breath|recover my (qi|strength|breath))/i.test(text))
+    return "meditate";
+  return null;
+}
+
+const REST_WORDS: Record<string, string> = {
+  meditate: "I sit down cross-legged and meditate for a while, letting my breath and qi settle.",
+  seclusion: "I go into closed-door seclusion for a few days to recover fully.",
+};
 
 export interface VoyageRulesetPanelProps {
   card: CharacterSheetCard;
@@ -591,14 +610,24 @@ function StatsTab({ ctx }: { ctx: PanelContext }) {
                 key={rest.id}
                 tone="ghost"
                 disabled={!!resting || ruleset.readOnly}
-                onClick={async () => {
-                  setResting(rest.id);
-                  try {
-                    const note = await ruleset.onRest!(rest.id);
-                    toast.success(note ? `${rest.label}: ${note}` : `${rest.label} done.`);
-                  } finally {
-                    setResting(null);
+                onClick={() => {
+                  // A rest is taken in the story: the words go to the input, and the recovery comes
+                  // once the turn is sent and answered (GameSurface), never from the click alone.
+                  const wait = ctx.cooldowns?.[`rest:${rest.id}`] ?? 0;
+                  if (wait > 0) {
+                    toast.error(`${rest.label} needs ${wait} more turn${wait === 1 ? "" : "s"} before it helps again.`);
+                    return;
                   }
+                  if (!ctx.onAction) {
+                    setResting(rest.id);
+                    void ruleset.onRest!(rest.id).finally(() => setResting(null));
+                    return;
+                  }
+                  ctx.onAction(REST_WORDS[rest.id] ?? `I take a rest: ${rest.label.toLowerCase()}.`, {
+                    skill: "qi_control",
+                    skillLabel: "Qi Control",
+                    rest: rest.id,
+                  });
                 }}
               >
                 {rest.label}
