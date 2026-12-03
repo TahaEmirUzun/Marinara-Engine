@@ -10023,7 +10023,8 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
         objectives: (Array.isArray(q.objectives) ? q.objectives : [])
           .map(String)
           .filter((o) => !o.startsWith("[Done]"))
-          .slice(0, 3),
+          // Only the current step: the keeper judges one step a turn, so the quest cannot skip ahead.
+          .slice(0, 1),
       }));
     const playerName =
       typeof body.playerName === "string" && body.playerName.trim() ? body.playerName.trim() : "the player";
@@ -10141,11 +10142,17 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
           const name = target?.name ?? report.quest!.name;
           const open = (target?.objectives ?? []).filter((o) => !o.startsWith("[Done]"));
           const done = (target?.objectives ?? []).filter((o) => o.startsWith("[Done]"));
-          if (report.objectiveDone && open[0]) done.push(`[Done] ${open.shift()}`);
+          // A quest moves one step at a time, as Voyage's do: a turn that the keeper calls the end of a
+          // quest still waiting on several steps only finishes the current step; the quest is finished
+          // when its last step is done (or the keeper finishes one that had a single step left).
+          const saysFinished = report.quest?.status === "completed";
+          const stepDone = report.objectiveDone || (saysFinished && open.length > 0);
+          const lastStep = open.length <= 1;
+          if (stepDone && open[0]) done.push(`[Done] ${open.shift()}`);
           const next = report.quest?.objective;
           const known = [...open, ...done.map((o) => o.replace(/^\[Done\]\s*/, ""))];
-          if (next && !known.some((o) => o.toLowerCase() === next.toLowerCase())) open.unshift(next);
-          const completed = report.quest?.status === "completed";
+          if (!saysFinished && next && !known.some((o) => o.toLowerCase() === next.toLowerCase())) open.unshift(next);
+          const completed = saysFinished ? lastStep : stepDone && lastStep && open.length === 0 && done.length > 0;
           const objectives = completed ? [...done, ...open.map((o) => `[Done] ${o}`)] : [...done, ...open];
           questOut = {
             name,
@@ -10164,7 +10171,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
           });
           // Story progress earns experience too, as in Voyage: a finished objective and, more, a finished quest.
           const storyXp =
-            (report.objectiveDone && target ? KEEPER_OBJECTIVE_XP : 0) + (completed ? KEEPER_QUEST_XP : 0);
+            (stepDone && target && !completed ? KEEPER_OBJECTIVE_XP : 0) + (completed ? KEEPER_QUEST_XP : 0);
           const cards = Array.isArray(current.gameCharacterCards)
             ? (current.gameCharacterCards as Array<Record<string, unknown>>)
             : [];

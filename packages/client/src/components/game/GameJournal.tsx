@@ -1177,10 +1177,18 @@ function QuestsView({
 
   const card = (quest: QuestEntry) => {
     const isTracked = quest.id === trackedId;
-    const objectives = quest.objectives.map((objective) => ({
+    const allObjectives = quest.objectives.map((objective) => ({
       done: objective.startsWith("[Done]"),
       text: objective.replace(/^\[Done\]\s*/, ""),
     }));
+    // Fork voyage-ui: steps open one at a time, as in Voyage: the finished ones and the current one
+    // show, later ones stay hidden until the current one is done.
+    const firstOpen = allObjectives.findIndex((objective) => !objective.done);
+    const objectives =
+      quest.status === "active" && firstOpen >= 0
+        ? allObjectives.filter((objective, index) => objective.done || index === firstOpen)
+        : allObjectives;
+    const hiddenSteps = allObjectives.length - objectives.length;
     return (
       <div
         key={quest.id}
@@ -1226,6 +1234,11 @@ function QuestsView({
                 </li>
               ))}
             </ul>
+            {hiddenSteps > 0 && (
+              <div className="mt-1 text-[0.7rem] text-white/40">
+                {hiddenSteps} more step{hiddenSteps === 1 ? "" : "s"} after this one
+              </div>
+            )}
           </>
         )}
         {quest.reward && (
