@@ -89,8 +89,8 @@ export const VOYAGE_REST_TURNS: Record<string, number> = { meditate: 1, seclusio
 
 /** What the player writes for a rest, and the rest it is. */
 export function voyageTypedRest(text: string): string | null {
-  if (/(closed-door|seclusion|secluded cultivation for (days|weeks))/i.test(text)) return "seclusion";
-  if (/(meditat(e|es|ed|ing)|rest(ed|ing)? (a while|for a while|up)|take a rest|recuperat(e|es|ed|ing)|catch my breath|recover my (qi|strength|breath))/i.test(text))
+  if (/\b(closed-door|seclusion|secluded cultivation for (days|weeks))\b/i.test(text)) return "seclusion";
+  if (/\b(meditat(e|es|ed|ing)|rest(ed|ing)? (a while|for a while|up)|take a rest|recuperat(e|es|ed|ing)|catch my breath|recover my (qi|strength|breath))\b/i.test(text))
     return "meditate";
   return null;
 }
