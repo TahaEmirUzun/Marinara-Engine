@@ -13290,7 +13290,9 @@ function GameSurfaceComponent({
             if (trib && healthPool) {
               const weapon = voyageEquippedWeapon(inventoryItemsRef.current);
               const rod = weapon?.soul.tribulation ?? 1;
-              const strikeRung = Math.max(1, Math.min(ladder.length - 1, baseIndex));
+              // Heaven does not care for pills: the strikes grow with the realm left behind, not with the help.
+              const normalStrike = Math.max(0, ladder.findIndex((step) => step.label.toLowerCase() === "normal"));
+              const strikeRung = Math.max(1, Math.min(ladder.length - 1, normalStrike + Math.floor(leaving / 2)));
               const strikeDifficulty = ladder[strikeRung]?.label ?? "Normal";
               const endurance = skills.find((skill) => skill.id === "endurance")?.label ?? "Endurance";
               const insight = skills.find((skill) => skill.id === "insight")?.label ?? "Insight";

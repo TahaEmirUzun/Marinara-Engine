@@ -1072,7 +1072,27 @@ function InventoryTab({ ctx }: { ctx: PanelContext }) {
                         <ActionButton
                           tone={stack.equipped ? "ghost" : "primary"}
                           disabled={busy === stack.id}
-                          onClick={() => void run(stack.id, () => ctx.onWear!(stack.id, stack.equipped ? "unequip" : "equip"))}
+                          onClick={() =>
+                            void run(stack.id, async () => {
+                              // P4-5: swapping a weapon is one click: what fills the slots it needs comes off first.
+                              if (!stack.equipped) {
+                                const need = (entry?.slots ?? data?.slots ?? {}) as Record<string, number>;
+                                for (const [slot, count] of Object.entries(need)) {
+                                  const cap = slots.find((one) => one.id === slot)?.count ?? 1;
+                                  let free = cap - slotUse(slot);
+                                  for (const other of all) {
+                                    if (free >= count) break;
+                                    if (!other.stack.equipped || other.stack.id === stack.id) continue;
+                                    const uses = Number(((other.entry?.slots ?? other.data?.slots) as Record<string, number> | undefined)?.[slot] ?? 0);
+                                    if (uses <= 0) continue;
+                                    await ctx.onWear!(other.stack.id, "unequip");
+                                    free += uses;
+                                  }
+                                }
+                              }
+                              return ctx.onWear!(stack.id, stack.equipped ? "unequip" : "equip");
+                            })
+                          }
                         >
                           {stack.equipped ? "Unequip" : "Equip"}
                         </ActionButton>
