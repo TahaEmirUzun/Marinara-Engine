@@ -2,7 +2,7 @@ import json
 D=json.load(open('/tmp/ergo/rs16.json'))
 cat=lambda i: next(c for c in D['catalogs'] if c['id']==i)
 def E(name, keys, content, constant=False, order=100):
-    return {"name":name,"keys":keys,"content":content.strip(),"constant":constant,"order":order,"position":0}
+    return {"name":name,"keys":keys,"content":content.strip(),"constant":constant,"order":order,"position":0 if constant else 2,"depth":3,"sticky":None if constant else 2}
 world=[]; people=[]; codex=[]
 # ---------------- WORLD ----------------
 world.append(E("Nine Rivers Realm — overview",[],
@@ -20,7 +20,7 @@ regions=[
 ("Mission Hall",["Mission Hall","missions"],"A red-pillared hall where Steward Gu hands out sect missions for contribution points: herb gathering (5–10 points), beast hunting (15–40), escort and investigation (30–80)."),
 ("Scripture Hall",["Scripture Hall","library"],"A seven-storey library of techniques. Floor 1 holds Mortal-grade arts and is free to outer disciples; each higher floor costs more contribution points and a higher rank. The seventh floor has been sealed since the founder's death."),
 ("Spirit Peak",["Spirit Peak","qi vein"],"The peak over Cloudpine's qi vein. Meditation caves here gather qi faster (counts as a qi-rich place for breakthroughs); inner disciples hold most caves, outer disciples rent them by the day for contribution points."),
-("Old Tomb",["Old Tomb","Founder's Tomb","founder tomb"],"The forbidden Founder's Tomb on the back of the Greenmist Peaks, sealed by a formation. Disciples who enter are punished; some who enter do not come back."),
+("Old Tomb",["Old Tomb","Founder's Tomb","founder tomb"],"The forbidden Founder's Tomb lies on the north (back) side of the Greenmist Peaks, half a day's climb behind Cloudpine; NOT in the Thousand Fang Forest. A founding-era formation seals its stone door; a wailing ghost haunts its halls. Disciples who enter are punished; some do not come back. Inside: founder Mo Qian's sword manual and the key to the Scripture Hall's sealed seventh floor."),
 ]
 for n,k,c in regions: world.append(E(n,k,c))
 factions=[
@@ -67,7 +67,7 @@ npcs=[
 for n,k,c in npcs: people.append(E(n,k,c))
 # ---------------- CODEX ----------------
 codex.append(E("Cultivation rules for the Game Master",[],
-"""The game tracks realms, stages, Breakthrough progress, foundation, attribute points, titles, age and lifespan itself, and reports them in bracketed lines: narrate them, never invent numbers. A higher realm is far stronger: a lower realm rarely beats a higher one without a trump card. Techniques cost Qi and Stamina and strong ones rest between uses. Loot from fights told in the story is rolled by the game.""",True,5))
+"""The game tracks realms, stages, Breakthrough progress, foundation, attribute points, titles, age and lifespan itself, and reports them in bracketed lines: narrate them, never invent numbers. A higher realm is far stronger: a lower realm rarely beats a higher one without a trump card. Techniques cost Qi and Stamina and strong ones rest between uses. Loot from fights told in the story is rolled by the game. World facts in the lore entries are canon: use them exactly (places, prices, ranks, names, dates). When the player asks a question the lore answers, the NPC gives the real answer within one or two exchanges; NPCs may haggle or hide secrets marked GM only, but prices stay near the listed worth and places stay where the lore puts them.""",True,5))
 lifes=[80,100,150,250,500,1000,2000,5000,10000]
 realmtxt={
 "mortal":"No qi; ordinary strength. Most of the world.",
