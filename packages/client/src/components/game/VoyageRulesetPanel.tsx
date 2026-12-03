@@ -447,7 +447,32 @@ function StatsTab({ ctx }: { ctx: PanelContext }) {
   const definition = ruleset.definition;
   const realm = fieldLabel(ctx, "realm");
   const stage = fieldValue(ctx, "stage");
+  const points = Math.max(0, Number(fieldValue(ctx, "attribute_points") ?? 0) || 0);
+  const [spending, setSpending] = useState(false);
+  const spendPoint = async (abilityId: string) => {
+    const envelope = ruleset.envelope;
+    if (!envelope || points <= 0 || spending || ruleset.readOnly) return;
+    const ability = definition.sheet.abilities.find((a) => a.id === abilityId);
+    const build = envelope.build as { abilities?: Record<string, number>; fields?: Record<string, unknown> };
+    const current = Number(build.abilities?.[abilityId] ?? ability?.default ?? 10);
+    if (ability?.max !== undefined && current >= ability.max) return;
+    setSpending(true);
+    try {
+      await ruleset.onEnvelopeSave({
+        ...envelope,
+        build: {
+          ...envelope.build,
+          abilities: { ...(build.abilities ?? {}), [abilityId]: current + 1 },
+          fields: { ...(build.fields ?? {}), attribute_points: points - 1 },
+        },
+      } as typeof envelope);
+    } finally {
+      setSpending(false);
+    }
+  };
+  const title = fieldValue(ctx, "title") ? String(fieldValue(ctx, "title")) : undefined;
   const subtitle = [
+    title,
     realm && `${realm}${stage ? ` · Stage ${stage}` : ""}`,
     fieldLabel(ctx, "origin"),
     fieldValue(ctx, "path") && fieldValue(ctx, "path") !== "none" ? fieldLabel(ctx, "path") : undefined,
@@ -559,6 +584,11 @@ function StatsTab({ ctx }: { ctx: PanelContext }) {
       ))}
 
       <SectionTitle>Attributes</SectionTitle>
+      {points > 0 && (
+        <div className="mb-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
+          {points} attribute point{points === 1 ? "" : "s"} to spend: press + beside an attribute.
+        </div>
+      )}
       <div className="grid grid-cols-2 border-t border-white/[0.07]">
         {definition.sheet.abilities.map((ability, index) => (
           <div
@@ -574,6 +604,17 @@ function StatsTab({ ctx }: { ctx: PanelContext }) {
             <span className="flex items-baseline gap-1.5">
               <span className="text-xl tabular-nums text-white">{evaluated.abilityScores[ability.id]}</span>
               <span className="text-xs tabular-nums text-white/45">{signed(evaluated.abilityMods[ability.id] ?? 0)}</span>
+              {points > 0 && !ruleset.readOnly && (
+                <button
+                  type="button"
+                  disabled={spending}
+                  aria-label={`Raise ${ability.label}`}
+                  onClick={() => void spendPoint(ability.id)}
+                  className="ml-1 flex h-6 w-6 items-center justify-center rounded-full border border-amber-400/50 text-sm text-amber-200 hover:bg-amber-500/20 disabled:opacity-40"
+                >
+                  +
+                </button>
+              )}
             </span>
           </div>
         ))}
@@ -928,6 +969,9 @@ function cultivationState(definition: RulesetDefinition, build: RulesetSheetEnve
     track,
     foundation,
     foundationMax: foundationField ? (foundationField.max ?? VOYAGE_FOUNDATION_MAX) : 0,
+    hasPoints: !!definition.sheet.fields?.some((f) => f.id === "attribute_points"),
+    points: Math.max(0, Number(fields.attribute_points ?? 0) || 0),
+    title: String(fields.title ?? ""),
   };
 }
 
@@ -976,6 +1020,24 @@ export function voyageCultivationSpeed(definition: RulesetDefinition, build: Rul
   return { total: Math.round(root.speed * (manual?.speed ?? 1) * 100) / 100, root, ...(manual ? { manual } : {}) };
 }
 
+/** Titles a realm brings, as sects name their cultivators (by the ruleset's realm order). A title the
+ *  player wrote themselves is kept; only an empty one or one of these moves with the realm. */
+export const VOYAGE_REALM_TITLES = [
+  "Mortal",
+  "Initiate",
+  "Qi Disciple",
+  "Foundation Cultivator",
+  "Core Elder",
+  "Nascent Soul Ancestor",
+  "Soul Sovereign",
+  "Void Venerable",
+  "Immortal",
+];
+/** Attribute points: one every third stage, two for a realm breakthrough (Voyage's level-up points,
+ *  paced by realms the way Tale of Immortal paces its attribute gains). */
+export const VOYAGE_STAGE_POINTS_EVERY = 3;
+export const VOYAGE_REALM_POINTS = 2;
+
 /** The most foundation a realm can hold (the ruleset's field may set its own). */
 export const VOYAGE_FOUNDATION_MAX = 20;
 
@@ -1001,10 +1063,11 @@ export function voyageCultivationStep(
   const total = st.track.value + gain;
   if (total >= st.track.max && st.stage < 9) {
     const carry = Math.min(st.track.max - 1, total - st.track.max);
+    const point = st.hasPoints && (st.stage + 1) % VOYAGE_STAGE_POINTS_EVERY === 0;
     return {
       ops: [{ op: "track", track: "breakthrough", by: carry - st.track.value }],
-      fields: { stage: st.stage + 1 },
-      message: `Stage ${st.stage + 1} of ${st.realmLabels[st.realm] ?? st.realm}! Health and Qi grow.`,
+      fields: point ? { stage: st.stage + 1, attribute_points: st.points + 1 } : { stage: st.stage + 1 },
+      message: `Stage ${st.stage + 1} of ${st.realmLabels[st.realm] ?? st.realm}! Health and Qi grow${point ? ", and you gain an attribute point" : ""}.`,
     };
   }
   if (gain === 0) return { ops: [] };
@@ -1052,11 +1115,17 @@ export function voyageBreakthroughStep(
     };
   if (success && st.realmIndex < st.realms.length - 1) {
     const next = st.realms[st.realmIndex + 1]!;
+    const fields: Record<string, unknown> = { realm: next, stage: 1 };
+    // The foundation is spent building the new realm.
+    if (st.foundationMax > 0) fields.foundation = 0;
+    if (st.hasPoints) fields.attribute_points = st.points + VOYAGE_REALM_POINTS;
+    const newTitle = VOYAGE_REALM_TITLES[st.realmIndex + 1];
+    const autoTitle = !st.title.trim() || VOYAGE_REALM_TITLES.includes(st.title.trim());
+    if (newTitle && autoTitle) fields.title = newTitle;
     return {
       ops: [{ op: "track", track: "breakthrough", by: -st.track.value }],
-      // The foundation is spent building the new realm.
-      fields: st.foundationMax > 0 ? { realm: next, stage: 1, foundation: 0 } : { realm: next, stage: 1 },
-      message: `Breakthrough! You enter ${st.realmLabels[next] ?? next}.`,
+      fields,
+      message: `Breakthrough! You enter ${st.realmLabels[next] ?? next}.${st.hasPoints ? ` +${VOYAGE_REALM_POINTS} attribute points.` : ""}${newTitle && autoTitle ? ` Title: ${newTitle}.` : ""}`,
     };
   }
   const health = readRulesetLive(definition, build, live, items).pools.find((p) => p.key === "health");
