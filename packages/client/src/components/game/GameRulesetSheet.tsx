@@ -176,7 +176,11 @@ function refusalKey(reason: string): string {
 /** One line naming every sheet change the Engine refused in a turn, or null when it refused none.
  *  The narration may well claim the spend happened, so the player is told it did not. */
 export function describeRefusedSheetCommands(content: string, t: TFunction): string | null {
-  const refused = readResolvedSheetCommandTags(content).filter((entry) => !entry.ok);
+  // Fork voyage-ui: Qi and Stamina come back through the player's own Meditate/rest, which the
+  // client pays; a Game Master's restore beside it is refused quietly rather than alarming the player.
+  const refused = readResolvedSheetCommandTags(content).filter(
+    (entry) => !entry.ok && !/^rest-only/.test(entry.reason ?? ""),
+  );
   if (refused.length === 0) return null;
   const list = refused
     .map((entry) =>

@@ -202,6 +202,13 @@ export function resolveGameInventoryHolder(
   party: GameInventoryParty,
   stacks: readonly GameInventoryStack[] = [],
 ): GameInventoryHolderLookup {
+  // Fork voyage-ui: "Jiang Rui to Jiang Rui" (a model writing a hand-over to the holder itself, or
+  // "from X to Y") names the bag it goes to.
+  const handOff = name?.match(/^\s*(?:from\s+)?(.+?)\s+(?:to|->|→)\s+(.+?)\s*$/i);
+  if (handOff) {
+    const target = resolveGameInventoryHolder(handOff[2], party, stacks);
+    if (target.ok) return target;
+  }
   const key = name ? normalizeCharacterLookupName(name) : "";
   if (!key || key === "party") return { ok: true, bag: undefined };
   if (party.player && normalizeCharacterLookupName(party.player) === key) return { ok: true, bag: {} };

@@ -105,7 +105,7 @@ export const VOYAGE_REST_TURNS: Record<string, number> = { meditate: 1, seclusio
 /** What the player writes for a rest, and the rest it is. */
 export function voyageTypedRest(text: string): string | null {
   if (/\b(closed-door|seclusion|secluded cultivation for (days|weeks))\b/i.test(text)) return "seclusion";
-  if (/\b(meditat(e|es|ed|ing)|rest(ed|ing)? (a while|for a while|up)|take a rest|recuperat(e|es|ed|ing)|catch my breath|recover my (qi|strength|breath))\b/i.test(text))
+  if (/\b(meditat(e|es|ed|ing|ion)|cul?ti?vat\w*|culvat\w*|sit(s|ting)? cross-legged|breathing (art|technique|method)|rest(ed|ing)? (a while|for a while|up)|take a rest|recuperat(e|es|ed|ing)|catch my breath|recover my (qi|strength|breath))\b/i.test(text))
     return "meditate";
   return null;
 }
@@ -367,9 +367,9 @@ const SKILL_WORDS: Record<string, RegExp> = {
   hidden_weapons: /\b(throw|needle|dart|shoot|arrow|bow|knife)\w*/i,
   movement_arts: /\b(dodge|leap|jump|evade|flee|run|sprint|roll aside|sidestep|slip (?:past|away)|vault)\w*/i,
   stealth: /\b(sneak|hide|creep|unseen|quietly|steal|pickpocket|shadow)\w*/i,
-  athletics: /\b(climb|swim|lift|push|pull|carry|break (?:down|open)|force)\w*/i,
+  athletics: /\b(climb|swim|lift|push|pull|carry|break (?:down|open)|force|strength|physique|conditioning)\w*/i,
   endurance: /\b(endure|withstand|resist|hold (?:on|out)|bear the)\w*/i,
-  qi_control: /\b(qi|meditat|cultivat|circulat|breakthrough|absorb|refine)\w*/i,
+  qi_control: /\b(qi|meditat|cul?ti?vat|culvat|circulat|breakthrough|absorb|refine|breathing (?:art|technique|method))\w*/i,
   perception: /\b(look|search|notice|spot|listen|watch|scan|examine|inspect|observe)\w*/i,
   insight: /\b(read (?:his|her|their)|sense|intent|motive|trust|suspect)\w*/i,
   alchemy: /\b(pill|brew|refine|alchem|herb|cauldron)\w*/i,

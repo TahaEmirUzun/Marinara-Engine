@@ -8690,6 +8690,26 @@ function GameSurfaceComponent({
   const voyageContributionCounter = hudWidgets.find(
     (widget) => widget.type === "counter" && /contribution|merit|sect points/i.test(widget.label),
   );
+  // Fork voyage-ui: contribution the Game Master hands out as a bag item ("contribution points" x25)
+  // is the sect's counter, not a thing to carry: it moves onto the Contribution widget.
+  useEffect(() => {
+    const stack = inventoryItems.find((one) => !one.holder && /^(sect )?(contribution|merit)( points?)?$/i.test(one.name.trim()));
+    if (!stack) return;
+    const counter = useGameModeStore
+      .getState()
+      .hudWidgets.find((widget) => widget.type === "counter" && /contribution|merit|sect points/i.test(widget.label));
+    if (!counter) return;
+    const amount = Math.max(0, Math.floor(stack.quantity || 0));
+    void commitInventory([{ op: "take", name: stack.name, count: amount || 1, as: "used" }])
+      .then(([taken]) => {
+        if (!taken?.ok || amount <= 0) return;
+        const before = Number(counter.config.count ?? 0) || 0;
+        syncHudWidgetsToChatCache(applyWidgetUpdate({ widgetId: counter.id, changes: { count: before + amount } }));
+        toast.success(`+${amount} ${counter.label.toLowerCase()}`);
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inventoryItems]);
   const handleVoyageSectBuy = useCallback(
     async (offer: VoyageSectOffer) => {
       if (!activeChatId) return;
@@ -12593,6 +12613,10 @@ function GameSurfaceComponent({
     dismissDiceRollResult();
   }, [dismissDiceRollResult]);
 
+  const voyageSendRef = useRef<
+    | ((message: string, attachments?: Array<{ type: string; data: string }>, options?: { pendingSpatialTransition?: PendingSpatialTransition }) => Promise<unknown>)
+    | null
+  >(null);
   const handleChoiceSelect = useCallback(
     (choice: string) => {
       if (!sessionInteractive) return;
@@ -12600,11 +12624,12 @@ function GameSurfaceComponent({
       if (!selectedChoice) return;
       setActiveChoices(null);
       const pendingSpatialTransition = useChatStore.getState().pendingSpatialTransitions.get(activeChatId);
-      sendMessage(
-        `[choice: ${selectedChoice}]`,
-        undefined,
-        pendingSpatialTransition?.status === "ready" ? pendingSpatialTransition.transition : undefined,
-      );
+      const transition = pendingSpatialTransition?.status === "ready" ? pendingSpatialTransition.transition : undefined;
+      // Fork voyage-ui: a picked choice goes through the same checks as typed words (training,
+      // cultivation, techniques, skill rolls).
+      const voyageSend = voyageSendRef.current;
+      if (voyageSend) void voyageSend(`[choice: ${selectedChoice}]`, undefined, transition ? { pendingSpatialTransition: transition } : undefined);
+      else sendMessage(`[choice: ${selectedChoice}]`, undefined, transition);
     },
     [activeChatId, sendMessage, sessionInteractive],
   );
@@ -12871,10 +12896,13 @@ function GameSurfaceComponent({
   const [voyageCheckDifficulty, setVoyageCheckDifficulty] = useState<string>("auto");
   const handleSendWithVoyageCheck = useCallback(
     async (
-      message: string,
+      rawMessage: string,
       attachments?: Array<{ type: string; data: string }>,
       options?: { commitPendingMove?: boolean; pendingSpatialTransition?: PendingSpatialTransition },
     ) => {
+      // A picked choice ([choice: …]) is read as the words it carries, so it trains, cultivates and
+      // rolls exactly as the same words typed would; it is still sent as the choice it was.
+      const message = /^\s*\[choice:\s*([\s\S]*?)\]\s*$/i.exec(rawMessage)?.[1] ?? rawMessage;
       const voyageTakeNote = () => {
         const note = voyageNoteRef.current;
         voyageNoteRef.current = "";
@@ -12903,7 +12931,7 @@ function GameSurfaceComponent({
         if (restingTurns === 0) ticked[trainKey] = VOYAGE_TRAIN_REST;
         setVoyageCooldowns(ticked);
         void api.patch(`/chats/${activeChatId}/metadata`, { voyageCooldowns: ticked }).catch(() => undefined);
-        const sent = await handleSendGameTurn(message + voyageTakeNote(), attachments, options);
+        const sent = await handleSendGameTurn(rawMessage + voyageTakeNote(), attachments, options);
         if (restingTurns > 0) {
           const left = restingTurns - 1;
           toast.error(
@@ -12926,7 +12954,7 @@ function GameSurfaceComponent({
         return sent;
       }
       if (!definition || !activeChatId || (!picked && voyageCheckMode === "off") || /\[(skill_check|dice)\b/i.test(message)) {
-        return handleSendGameTurn(message + voyageTakeNote(), attachments, options);
+        return handleSendGameTurn(rawMessage + voyageTakeNote(), attachments, options);
       }
       const skills = definition.sheet.skills ?? [];
       // Every sent turn brings each resting technique a turn closer; one still resting is tried as
@@ -12991,7 +13019,7 @@ function GameSurfaceComponent({
           setVoyageCooldowns(cooldowns);
           void api.patch(`/chats/${activeChatId}/metadata`, { voyageCooldowns: cooldowns }).catch(() => undefined);
         }
-        return handleSendGameTurn(message + voyageTakeNote(), attachments, options);
+        return handleSendGameTurn(rawMessage + voyageTakeNote(), attachments, options);
       }
       const sourceKey = guessed.source?.toLowerCase();
       const resting = sourceKey ? (voyageCooldowns[sourceKey] ?? 0) : 0;
@@ -13338,7 +13366,7 @@ function GameSurfaceComponent({
           }
           // Cultivation: meditation gathers qi by band, a won exchange in a fight a little, any good
           // check a trickle; the pace slows with realm and stage. A realm breakthrough resolves here.
-          const cultivating = /\b(meditat|cultivat|circulat|absorb|refin|breathing art|closed-door|break ?through)/i.test(message);
+          const cultivating = /\b(meditat|cul?ti?vat|culvat|circulat|absorb|refin|breathing (art|technique|method)|cross-legged|closed-door|break ?through)/i.test(message);
           const won = result.success && !/mixed/i.test(band);
           const base = cultivating
             ? /critical success/i.test(band) ? 22 : /great/i.test(band) ? 18 : won ? 14 : /mixed/i.test(band) ? 8 : 3
@@ -13424,7 +13452,7 @@ function GameSurfaceComponent({
       }
       if (restNow)
         outcomeLine += `\n[Rest: the game restores qi, stamina and health itself once this turn is told; narrate the rest without numbers.]`;
-      const sent = await handleSendGameTurn(`${message}${outcomeLine}${voyageTakeNote()}`, attachments, options);
+      const sent = await handleSendGameTurn(`${rawMessage}${outcomeLine}${voyageTakeNote()}`, attachments, options);
       if (restNow) {
         // The sheet as it stands after the Game Master's turn, so the rest lands on the latest pools.
         const player = partyMembers.find((member) => member.id.startsWith("persona:"));
@@ -13457,6 +13485,7 @@ function GameSurfaceComponent({
       chatMeta.voyageTechMastery,
     ],
   );
+  voyageSendRef.current = handleSendWithVoyageCheck;
 
   useEffect(() => {
     if (!viewedMapId) return;
