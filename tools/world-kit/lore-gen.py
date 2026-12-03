@@ -1,5 +1,5 @@
 import json
-D=json.load(open('/tmp/ergo/rs16.json'))
+D=json.load(open('/tmp/ergo/rs17.json'))
 cat=lambda i: next(c for c in D['catalogs'] if c['id']==i)
 def E(name, keys, content, constant=False, order=100):
     return {"name":name,"keys":keys,"content":content.strip(),"constant":constant,"order":order,"position":0 if constant else 2,"depth":3,"sticky":None if constant else 2}
@@ -40,7 +40,7 @@ lore=[
 ("The Great Calamity",["Great Calamity","calamity","three hundred years ago"],"Three hundred years ago the Heavenly Demon led the cult east and the realm burned. Founder Mo Qian of Cloudpine held the Greenmist pass. The cult was broken and driven west, but Mo Qian died soon after, betrayed by someone close. Prophecies say the Calamity will return when the ninth comet crosses the Nine Rivers."),
 ("Founder Mo Qian",["Mo Qian","founder"],"Founder of Cloudpine, a Nascent Soul sword cultivator who held the pass in the Great Calamity. Officially died of old wounds. SECRET (GM only): betrayed by an elder working with the Crimson Lotus Pavilion; a remnant of his soul sleeps in a jade bead. Reveal only when the story earns it."),
 ("Sect ranks and contribution",["contribution","contribution points","sect rank","inner disciple","core disciple"],"Contribution points are earned from missions, rare finds and service, and spent on pills, technique floors, meditation caves and favours. Promotion needs both realm and contribution: inner disciple (Qi Condensation, 300 points), core disciple (Foundation Establishment, 2000 points and an elder's sponsor)."),
-("Currency and prices",["spirit stone","spirit stones","price","silver"],"Low-grade spirit stone: everyday coin of cultivators (a Qi Gathering Pill costs 15, an iron sword 20). Mid-grade = 100 low; high-grade = 100 mid. Mortals use silver; 1 low spirit stone is worth about 10 silver. Spirit-grade gear costs hundreds of low stones; Earth-grade thousands."),
+("Currency and prices",["spirit stone","spirit stones","price","silver"],"Spirit stones, said plainly, mean low-grade spirit stones. Low-grade spirit stone: everyday coin of cultivators (a Qi Gathering Pill costs 15, an iron sword 20). Mid-grade = 100 low; high-grade = 100 mid. Mortals use silver; 1 low spirit stone is worth about 10 silver. Spirit-grade gear costs hundreds of low stones; Earth-grade thousands."),
 ("The Beast Tide",["Beast Tide","beast tide"],"Every ten years the Thousand Fang Forest boils over and beasts flood the lowlands. Sects send disciples to hold the line; contribution and beast cores pour in, and so do funerals. The next tide is due within the year."),
 ("Sect Selection Tournament",["tournament","Selection Tournament","Inner Sect Selection"],"Each autumn Cloudpine's outer disciples fight for inner-court places. Rounds of duels on the Spirit Peak arena; elders watch for talent; outside sects send observers and spies. Losing is no shame, cheating is."),
 ("Festivals and customs",["festival","Lantern Festival","Qingming","custom"],"Lantern Festival in the first month (markets, lanterns on the rivers, romances); Qingming in spring (graves swept, founder honoured); Double Ninth in autumn (climbing the peaks, elders honoured). Bowing: juniors bow first; addressing a higher realm by name is an insult."),
@@ -86,6 +86,8 @@ for i,rid in enumerate(realm_field['values']):
     lab=realm_field['valueLabels'][rid]
     codex.append(E(f"Realm: {lab}",[lab],f"{lab} (realm {i+1} of 9). Lifespan about {lifes[i]} years. {realmtxt.get(rid,'')} Nine stages; past 70% of the lifespan the next breakthrough gets harder."))
 codex.append(E("Breakthroughs",["breakthrough","bottleneck","tribulation"],"A realm breakthrough needs stage 9 and a full Breakthrough bar. A breakthrough pill, a qi-rich place, a solid foundation and lessons of earlier failures make it easier; old age makes it harder. Failure is qi deviation: injury and lost progress. From Core Formation on, heavenly tribulation lightning comes with it."))
+codex.append(E("Skill ranks and skill breakthroughs",["skill rank","rank up","Novice","Adept","Expert","Master","Grandmaster","skill breakthrough"],"Skills rise Untrained, Novice, Adept, Expert, Master, Grandmaster. Practice fills a bar from training and use; a full bar does not rank up by itself but needs a breakthrough roll that is harder at every rank (Novice to Adept Normal, then Hard, Very Hard, Heroic). Each failure makes the next attempt a rung easier but loses half the bar. The game rolls it; narrate the insight or the frustration."))
+codex.append(E("Technique grades and styles",["technique grade","technique style","Power","Might"],"Techniques are graded Mortal, Spirit, Earth, Immortal, Heaven. A higher grade is felt at once: Power makes the check easier (a rung per 3), Might makes hits land harder (+10% per point), but costs and rest grow. Grades above Mortal need a rank in the technique's skill: Spirit needs Adept, Earth Expert, Immortal Master, Heaven Grandmaster. Styles: Precise (easier, lighter), Heavy (much harder hits, costly, slower), Swift (cheap, never rests, light), Sweeping (wide, costly, slow), Guard, Healing, Control, and cultivation Methods."))
 codex.append(E("Foundation",["foundation","perfect foundation"],"Cultivating on with a full bar at stage 9 deepens the foundation: more health and qi and an easier breakthrough. A deep foundation is the mark of a patient genius; a shallow one, of a rushed one."))
 roots=cat('roots')['entries']
 for e in roots: codex.append(E(f"Spirit root: {e['label']}",[e['label']],e['summary']+" Spirit roots set cultivation speed: Unawakened x0.5, Mixed x0.75, Dual x1, single element x1.15, Lightning x1.3, Heavenly x1.6."))
@@ -97,7 +99,9 @@ for n,c in bodies: codex.append(E(f"Physique: {n}",[n],f"{c} Sects fight over su
 for e in cat('techniques')['entries']:
     v=e['rows'][0]['values']; mech=e.get('mechanics') or {}
     dmg=mech.get('damageType'); 
-    codex.append(E(f"Technique: {e['label']}",[e['label']],f"{v.get('notes','')} Grade {v.get('tier')}, path {v.get('path')}, skill {v.get('skill')}, power {v.get('power')}; costs {v.get('qi')} Qi and {v.get('stamina')} Stamina.{(' Damage: '+dmg+'.') if dmg else ''} Found in scripture halls, ruins, tombs, or taught by a master."))
+    need=v.get('needs') or ''
+    needtxt=(f" Needs {need.split(':')[1].title()} {need.split(':')[0].replace('_',' ').title()} to learn and use.") if need else ''
+    codex.append(E(f"Technique: {e['label']}",[e['label']],f"{v.get('notes','')} Grade {v.get('tier')}, path {v.get('path')}, skill {v.get('skill').replace('_',' ')}; Power {v.get('power')} (check easier by {int(v.get('power',0))//3} rung), Might {v.get('might')}, rests {v.get('rest')} turn(s); costs {v.get('qi')} Qi and {v.get('stamina')} Stamina.{needtxt}{(' Damage: '+dmg+'.') if dmg else ''} Found in scripture halls, ruins, tombs, or taught by a master."))
 for e in cat('armory')['entries']:
     it=e.get('item') or {}; st=(it.get('stats') or {}); cost=(it.get('cost') or {})
     statline=", ".join(f"{k} {v}" for k,v in st.items() if k!='grade')

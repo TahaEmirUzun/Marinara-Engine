@@ -1311,7 +1311,13 @@ export function rulesetItemBook(
   const coinNamed = (name: string) => {
     const one = (text: string) => gameInventoryNameKey(text).replace(/ies$/, "y").replace(/s$/, "");
     const wanted = one(name);
-    const found = coins.find((coin) => one(coin.entry.id) === wanted || one(coin.name) === wanted);
+    // Fork voyage-ui: the family's own name ("Spirit Stones" for the spirit stone family) is its
+    // smallest coin, so a Game Master who says the plain word still pays and pays out in coin.
+    const found =
+      coins.find((coin) => one(coin.entry.id) === wanted || one(coin.name) === wanted) ??
+      coins
+        .filter((coin) => one(String(coin.facts.category ?? "")) === wanted)
+        .sort((a, b) => (a.coin?.value ?? 0) - (b.coin?.value ?? 0))[0];
     return found
       ? {
           coin: { item: found.item, name: found.name, value: found.coin!.value },

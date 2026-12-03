@@ -322,9 +322,89 @@ function techniqueCosts(realm, power, kind) {
     ? { qi: base, stamina: Math.max(1, Math.round(base * 0.3)) }
     : { qi: Math.max(1, Math.round(base * 0.4)), stamina: base };
 }
-const buildTechniques = () => TECHNIQUES.map(([id, label, summary, realm, path, skill, power, kind, mech]) => {
-  const costs = techniqueCosts(realm, power, kind);
-  return { id, label, summary, realm, path, skill, power, kind, mech, tier: TECH_TIERS[realm], ...costs };
+// ── P3-22: technique balance ──
+// Four axes tell techniques apart: Power (how much easier the check gets: one rung per 3), Might (how
+// hard a hit lands), cost (Qi and Stamina) and Rest (turns before it can be used again). The grade
+// sets the scale, so a higher grade is felt at once; the style trades the axes against each other, so
+// two techniques of one grade are never the same. A grade above Mortal also asks for a rank in the
+// technique's skill (Spirit: Adept, Earth: Expert, Immortal: Master, Heaven: Grandmaster).
+const TIER_INDEX = { mortal: 0, spirit: 1, earth: 2, immortal: 3, heaven: 4 };
+const TIER_POWER = [1, 3, 6, 9, 12];
+const TIER_MIGHT = [2, 5, 9, 14, 20];
+const TIER_COST = [8, 16, 30, 52, 84];
+const TIER_REST = [0, 1, 1, 2, 2];
+const TIER_NEEDS = ["novice", "adept", "expert", "master", "grandmaster"];
+const METHOD_NEEDS = [null, "novice", "adept", "expert", "master"];
+const STYLE_TEXT = {
+  balanced: "Balanced: steady accuracy and damage.",
+  precise: "Precise: makes the check easier and rarely misses, but hits lighter.",
+  heavy: "Heavy: hits far harder, but costs more, is harder to land and rests longer.",
+  swift: "Swift: cheap and never rests, but hits light.",
+  sweeping: "Sweeping: wide and hard to dodge, but costly and slow to recover.",
+  guard: "Guard: protects or strengthens you for a few breaths.",
+  heal: "Healing: mends wounds with qi.",
+  control: "Control: shakes or binds the foe rather than wounding it.",
+  method: "Cultivation method: speeds qi gathering; its check is for meditation.",
+};
+const STYLE_OF = {
+  "swift-step": "swift", "shadow-step": "swift", "ember-finger": "swift", "cloud-ladder-step": "swift", "phantom-flash": "swift",
+  "tiger-claw-fist": "swift", "blood-claw": "swift", "thunder-step": "swift", "shrinking-earth-step": "swift", "void-step": "swift",
+  "blood-shadow-escape": "swift",
+  "listening-blade": "precise", "falling-leaf-sword": "precise", "flying-needle": "precise", "crescent-moon-slash": "precise",
+  "three-thousand-threads": "precise", "upright-sword-heart": "precise", "spirit-sense": "precise", "flying-swords": "precise",
+  "iron-palm": "heavy", "collapsing-mountain-palm": "heavy", "dragon-elephant-fist": "heavy", "asura-fist": "heavy",
+  "heaven-shaking-fist": "heavy", "star-falling-sword": "heavy", "heaven-sword": "heavy", "one-sword-heaven": "heavy",
+  "war-god-stomp": "heavy", "fire-palm": "heavy", "soul-devour": "heavy",
+  "sword-domain": "sweeping", "five-element-wheel": "sweeping", "killing-array": "sweeping", "myriad-ghost-banner": "sweeping",
+  "frost-domain": "sweeping", "nine-heavens-thunder": "sweeping", "buddha-palm": "sweeping", "frost-lotus": "sweeping",
+  "asura-roar": "control",
+};
+const STYLE_MOD = {
+  balanced: { power: 0, might: 1, cost: 1, rest: 0 },
+  precise: { power: 2, might: 0.6, cost: 0.85, rest: 0 },
+  heavy: { power: -1, might: 1.7, cost: 1.4, rest: 1 },
+  swift: { power: 0, might: 0.65, cost: 0.5, rest: -9 },
+  sweeping: { power: 1, might: 0.85, cost: 1.35, rest: 1 },
+  guard: { power: 1, might: 0, cost: 0.8, rest: 0 },
+  heal: { power: 0, might: 1, cost: 1.1, rest: 0 },
+  control: { power: 1, might: 0.3, cost: 0.9, rest: 0 },
+  method: { power: 0, might: 0, cost: 0.4, rest: -9 },
+};
+function techniqueStyle(id, skill, mech) {
+  if (!mech) return "method";
+  if (STYLE_OF[id]) return STYLE_OF[id];
+  if (mech.kind === "heal") return "heal";
+  if (mech.kind === "buff") return "guard";
+  if (mech.kind === "debuff") return "control";
+  return "balanced";
+}
+function scaleDice(dice, by) {
+  const m = /^(\d+)d(\d+)$/.exec(dice || "");
+  if (!m) return dice;
+  return `${Math.max(1, Number(m[1]) + by)}d${m[2]}`;
+}
+function balanceTechnique(id, realm, skill, kind, mech) {
+  const tier = TECH_TIERS[realm];
+  const t = TIER_INDEX[tier] ?? 0;
+  const late = realm % 2 === 1 && tier !== "heaven" ? 1 : 0; // the later realm of a grade is a little stronger
+  const style = techniqueStyle(id, skill, mech);
+  const mod = STYLE_MOD[style];
+  const power = style === "method" ? t + 1 : Math.max(0, TIER_POWER[t] + mod.power + (style === "precise" && t >= 2 ? 1 : 0));
+  const might = Math.round((TIER_MIGHT[t] + late * 2) * mod.might);
+  const cost = Math.max(2, Math.round((TIER_COST[t] + late * 4) * mod.cost));
+  const qiShare = kind === "inner" || style === "method" ? 0.75 : 0.3;
+  const qi = Math.max(1, Math.round(cost * qiShare));
+  const stamina = Math.max(style === "method" ? 0 : 1, cost - qi);
+  const rest = Math.max(0, TIER_REST[t] + mod.rest);
+  const needsRank = style === "method" ? METHOD_NEEDS[t] : TIER_NEEDS[t];
+  const needs = needsRank ? `${skill}:${needsRank}` : "";
+  let newMech = mech;
+  if (mech?.amount?.dice) newMech = { ...mech, amount: { dice: scaleDice(mech.amount.dice, style === "heavy" ? 1 : style === "precise" || style === "swift" ? -1 : 0) } };
+  return { style, power, might, qi, stamina, rest, needs, mech: newMech };
+}
+const buildTechniques = () => TECHNIQUES.map(([id, label, summary, realm, path, skill, _power, kind, mech]) => {
+  const b = balanceTechnique(id, realm, skill, kind, mech);
+  return { id, label, summary: `${summary} ${STYLE_TEXT[b.style]}`, realm, path, skill, kind, tier: TECH_TIERS[realm], ...b };
 });
 const TECH_COLUMNS = [
   { id: "name", label: "Name", type: "text", maxLength: 60, required: true },
@@ -336,10 +416,14 @@ const TECH_COLUMNS = [
   { id: "realm", label: "Minimum realm rank", type: "number", min: 0, max: 8, default: 0 },
   { id: "tier", label: "Tier", type: "enum", values: ["mortal", "spirit", "earth", "immortal", "heaven"], default: "mortal" },
   { id: "path", label: "Path", type: "text", maxLength: 20 },
+  { id: "might", label: "Might", type: "number", min: 0, max: 60, default: 0 },
+  { id: "rest", label: "Rest (turns)", type: "number", min: 0, max: 10, default: 0 },
+  { id: "needs", label: "Needs skill rank", type: "text", maxLength: 40 },
+  { id: "style", label: "Style", type: "text", maxLength: 20 },
 ];
 const techniqueRow = (list, t) => ({
   list,
-  values: { name: t.label, notes: t.summary, skill: t.skill, power: t.power, qi: t.qi, stamina: t.stamina, realm: t.realm, tier: t.tier, path: t.path },
+  values: { name: t.label, notes: t.summary, skill: t.skill, power: t.power, qi: t.qi, stamina: t.stamina, realm: t.realm, tier: t.tier, path: t.path, might: t.might, rest: t.rest, needs: t.needs, style: t.style },
 });
 
 // ── What each skill does, shown on the Skills tab ──
@@ -863,7 +947,7 @@ const ruleset = {
   gm: {
     checkGuidance: "This is a xianxia cultivation game. When an action's outcome is in doubt, call for a check with the most fitting skill and pick a difficulty from the ladder; a foe or obstacle of a higher realm is at least Very Hard. The Engine rolls and names the band. Narrate exactly that band: Critical Success and Great Success add a bonus, Mixed succeeds with a cost, Failure makes things worse, Critical Failure is a disaster. Never write numbers yourself.",
     sheetGuidance: "The sheets below are authoritative. Realm and stage are the main level: a higher realm is far stronger. Spend Qi when techniques are used, Stamina for exertion, Health for injuries. The game itself tracks Breakthrough progress, stages, foundation and realms from the player's rolls: never change them yourself, only narrate what the bracketed lines report. Every realm has a lifespan (Mortal 80, Body Tempering 100, Qi Condensation 150, Foundation 250, Core 500, Nascent Soul 1000 years and beyond); the game tracks the player's age. For everyone else, keep ages in mind: old cultivators near the end of their lifespan grow desperate for a breakthrough or a longevity treasure, their qi and blood decline, and some die of old age; a young genius is prized because time is on their side. Every third stage gives an attribute point and every realm breakthrough two, with a realm title; the player spends them, so never grant attribute gains yourself. The spirit root and the best cultivation method the player knows (a breathing art, sutra, scripture or canon) set how fast qi gathers; the game applies it, so a better method is a real treasure worth seeking. Pills and epiphanies may still raise Breakthrough progress. Move Path affinity when actions fit or betray the chosen path. Give practice to a skill each time it is used well.",
-    worldGuidance: "A cultivation world of sects, clans, spirit beasts and realms from Body Tempering to Immortal Ascension. Treasures are graded Mortal, Spirit, Earth, Immortal and Heaven, each Early, Mid or Late. Spirit stones are the currency of cultivators; mortals use silver. When a foe falls in a fight told in the story, the game rolls its loot itself and lists it in a bracketed line: narrate exactly that and add nothing. For other finds (a chest, a reward, a battle-screen win), use the loot tag to roll the realm-band table: mortal_loot (Mortal, Body Tempering), foundation_loot (Qi Condensation, Foundation Establishment), core_loot (Core Formation, Nascent Soul), soul_loot (Soul Transformation, Void Refinement), or immortal_loot (Immortal Ascension); add nothing beyond the roll. On Hard and Very Hard, foes hit harder and drain more qi and stamina, and stronger foes press both advantages, so narrate that pressure without inventing extra numbers. Fights are usually narrated in the story: the player's move is already rolled, and any damage the player takes is given in a bracketed line; narrate it and do not start a battle screen. A foe's strong technique (power 3 or more) cannot be used again for a turn or more, one turn per three points of power, the same rule the player follows.",
+    worldGuidance: "A cultivation world of sects, clans, spirit beasts and realms from Body Tempering to Immortal Ascension. Treasures are graded Mortal, Spirit, Earth, Immortal and Heaven, each Early, Mid or Late. Spirit stones are the currency of cultivators; mortals use silver. When a foe falls in a fight told in the story, the game rolls its loot itself and lists it in a bracketed line: narrate exactly that and add nothing. For other finds (a chest, a reward, a battle-screen win), use the loot tag to roll the realm-band table: mortal_loot (Mortal, Body Tempering), foundation_loot (Qi Condensation, Foundation Establishment), core_loot (Core Formation, Nascent Soul), soul_loot (Soul Transformation, Void Refinement), or immortal_loot (Immortal Ascension); add nothing beyond the roll. On Hard and Very Hard, foes hit harder and drain more qi and stamina, and stronger foes press both advantages, so narrate that pressure without inventing extra numbers. Fights are usually narrated in the story: the player's move is already rolled, and any damage the player takes is given in a bracketed line; narrate it and do not start a battle screen. A foe's strong technique cannot be used again for a turn or more, as the player's techniques rest after use.",
     sheetSummary: {
       fields: ["realm", "stage", "spirit_root", "path"],
       derived: ["attack_power", "defense"],
@@ -1039,7 +1123,7 @@ const ruleset = {
         const e = {
           id: t.id,
           label: t.label,
-          summary: `${t.summary} Requires ${REALMS[t.realm][1]}. Costs ${t.qi} Qi, ${t.stamina} Stamina. ${SKILL_LABEL(t.skill)} +${t.power}.`,
+          summary: `${t.summary} Requires ${REALMS[t.realm][1]}${t.needs ? ` and ${t.needs.split(":")[1].replace(/^./, (c) => c.toUpperCase())} ${SKILL_LABEL(t.skill)}` : ""}. Costs ${t.qi} Qi, ${t.stamina} Stamina. Power ${t.power}, Might ${t.might}, rests ${t.rest} turn${t.rest === 1 ? "" : "s"}.`,
           filters: { realm: t.realm, path: t.path, tier: t.tier },
           rows: [techniqueRow("techniques", t)],
         };

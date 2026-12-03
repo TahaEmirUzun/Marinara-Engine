@@ -318,7 +318,7 @@ import { reputationLabel } from "./reputation-label";
 import { voyageAwardTitles, type VoyageDeeds } from "./voyage-titles";
 import { VOYAGE_CAVE_SESSIONS, voyageSectRank, type VoyageSectOffer } from "./voyage-sect";
 import { VOYAGE_FIGHT_WORDS, VOYAGE_SCENE_ATTACK, voyageDamageType, voyageDamageTypeOf, voyagePlayerResists, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
-import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, VOYAGE_REALM_TITLES, voyageFoundationEase, voyageAgePenalty, voyageLifespan, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
+import { VoyageRulesetPanel, voyageTechniqueStats, voyageTechniqueNeeds, voyageTechniqueRungs, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, VOYAGE_REALM_TITLES, voyageFoundationEase, voyageAgePenalty, voyageLifespan, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
 import { GameProgressClocks } from "./GameProgressClocks";
@@ -8756,6 +8756,71 @@ function GameSurfaceComponent({
     [activeChatId, commitInventory, queryClient],
   );
 
+  // Fork voyage-ui (P3-22): a skill's rank is broken through, as a realm is. A full practice bar
+  // (99) waits for the attempt; the roll gets a rung harder for every rank already held, a rung
+  // easier for each earlier failure (up to three), and a failure costs half the bar.
+  const handleVoyageSkillBreakthrough = useCallback(
+    async (skillId: string) => {
+      if (!activeChatId) return;
+      const playerId = partyMembersRef.current.find((member) => member.id.startsWith("persona:"))?.id ?? partyMembersRef.current[0]?.id;
+      const sheet = rulesetSheetForRef.current?.(playerId ?? null);
+      if (sheet?.status !== "ok" || !sheet.envelope || sheet.readOnly) return;
+      const { definition, envelope } = sheet;
+      const tiers = definition.resolution.proficiencyTiers;
+      const ladder = definition.resolution.difficultyLadder ?? [];
+      const skill = definition.sheet.skills.find((one) => one.id === skillId);
+      const build = envelope.build;
+      const live = readRulesetLive(definition, build, sheet.live, sheet.items);
+      const evaluated = evaluateRulesetSheet(definition, build, sheet.items ? { ...live, items: sheet.items } : live);
+      const tierIndex = tiers.findIndex((tier) => tier.id === (evaluated.skillTiers[skillId] ?? tiers[0]!.id));
+      const practice = live.progress?.[skillId] ?? 0;
+      if (!skill || tierIndex < 1 || tierIndex >= tiers.length - 1 || practice < 99) return;
+      const cached = queryClient.getQueryData(chatKeys.detail(activeChatId)) as { metadata?: unknown } | undefined;
+      const meta = (typeof cached?.metadata === "string" ? JSON.parse(cached.metadata) : (cached?.metadata ?? {})) as Record<string, unknown>;
+      const allFails = { ...((meta.voyageSkillFails as Record<string, number> | undefined) ?? {}) };
+      const fails = Math.min(3, Number(allFails[skillId] ?? 0) || 0);
+      const normal = Math.max(0, ladder.findIndex((step) => step.label.toLowerCase() === "normal"));
+      const rung = Math.max(1, Math.min(ladder.length - 1, normal + (tierIndex - 1) - fails));
+      const difficulty = ladder[rung]?.label ?? "Normal";
+      const target = tiers[tierIndex + 1]!;
+      let result: import("@marinara-engine/shared").SkillCheckResult;
+      try {
+        ({ result } = await skillCheck.mutateAsync({ chatId: activeChatId, skill: skill.label, difficulty }));
+      } catch {
+        toast.error("The breakthrough roll failed to run; nothing changed.");
+        return;
+      }
+      setPendingSkillChecks((pending) => [...pending, result]);
+      const band = result.outcome ?? (result.success ? "Success" : "Failure");
+      const won = result.success && !/mixed/i.test(band);
+      const ops: RulesetSheetOp[] = won
+        ? [{ op: "practice", skill: skillId, to: 0 }, { op: "track", track: "breakthrough", by: 5 }]
+        : [{ op: "practice", skill: skillId, to: Math.floor(practice / 2) }];
+      let nextLive = sheet.live;
+      for (const op of ops) {
+        const applied = applyRulesetSheetOp(definition, build, nextLive, op, undefined, sheet.items);
+        if (applied.ok) nextLive = applied.live;
+      }
+      if (nextLive && nextLive !== sheet.live) sheet.onLiveChange(nextLive);
+      if (won) {
+        const owned = (build as { skills?: Record<string, string> }).skills ?? {};
+        await sheet.onEnvelopeSave({ ...envelope, build: { ...build, skills: { ...owned, [skillId]: target.id } } });
+        delete allFails[skillId];
+        toast.success(`${skill.label} broke through to ${target.label}! (${difficulty}, ${band})`);
+        voyageNoteRef.current += `\n[Skill breakthrough already rolled: ${skill.label} rose to ${target.label} (${band} against ${difficulty}). Show the insight or the moment it clicks.]`;
+      } else {
+        allFails[skillId] = fails + 1;
+        toast.error(`${skill.label} breakthrough failed (${difficulty}, ${band}): half the practice is lost, but the next try is easier.`);
+        voyageNoteRef.current += `\n[Skill breakthrough already rolled: ${skill.label} failed to reach ${target.label} (${band} against ${difficulty}); half the practice was lost. Show the frustration or the lesson.]`;
+      }
+      await api
+        .patch(`/chats/${activeChatId}/metadata`, { voyageSkillFails: allFails })
+        .then(() => queryClient.invalidateQueries({ queryKey: chatKeys.detail(activeChatId) }))
+        .catch(() => undefined);
+    },
+    [activeChatId, queryClient, skillCheck],
+  );
+
   /** Items picked from the ruleset, one of each, into one party member's bag (the player's without
    *  `holder`), in one change. Resolves to the stack the last one went onto, so the screen can select
    *  it. */
@@ -12113,13 +12178,17 @@ function GameSurfaceComponent({
       const abilities: VoyageShortcutEntry[] = techniqueRows.map((row, index) => {
         const name = String(row.name ?? "Technique");
         const skill = typeof row.skill === "string" ? row.skill : "qi_control";
-        const power = Number(row.power ?? 0);
+        const { power, might, rest } = voyageTechniqueStats(row);
+        const rungs = voyageTechniqueRungs(power);
         return {
           key: `tech:${index}:${name}`,
-          label: `${name} (${sign((evaluated.skillMods[skill] ?? 0) + power)})`,
-          detail: `${Number(row.qi ?? 0)} Qi · ${Number(row.stamina ?? 0)} Stamina`,
+          label: `${name} (${sign(evaluated.skillMods[skill] ?? 0)}${rungs > 0 ? `, ${rungs} easier` : ""})`,
+          detail: `${Number(row.qi ?? 0)} Qi · ${Number(row.stamina ?? 0)} Stamina${might > 0 ? ` · Might ${might}` : ""}`,
           insert: `Use ${name} to `,
-          check: { skill, skillLabel: skillLabel(skill), source: name, bonus: power },
+          // P3-22: a technique the skill's rank cannot carry yet adds its words only; the turn says why.
+          check: voyageTechniqueNeeds(row, evaluated.skillTiers, definition.resolution.proficiencyTiers).ok
+            ? { skill, skillLabel: skillLabel(skill), source: name, bonus: power, might, restTurns: rest }
+            : undefined,
         };
       });
       const tiers = definition.resolution.proficiencyTiers;
@@ -12792,8 +12861,15 @@ function GameSurfaceComponent({
           .filter((one) => String(one.name ?? "").length > 3 && plainText.includes(String(one.name).toLowerCase()))
           .sort((a, b) => String(b.name).length - String(a.name).length)[0];
         const rowSkill = row ? skills.find((skill) => skill.id === String(row.skill ?? "")) : undefined;
-        if (row && rowSkill)
-          typedTechnique = { skill: rowSkill.id, skillLabel: rowSkill.label, source: String(row.name), bonus: Number(row.power) || 0 };
+        if (row && rowSkill && techSheet?.status === "ok") {
+          // P3-22: a technique the skill's rank cannot carry yet is a plain move.
+          const techEvaluated = evaluateRulesetSheet(techSheet.definition, techSheet.envelope!.build, readRulesetLive(techSheet.definition, techSheet.envelope!.build, techSheet.live, techSheet.items));
+          const needs = voyageTechniqueNeeds(row, techEvaluated.skillTiers, techSheet.definition.resolution.proficiencyTiers);
+          if (needs.ok) {
+            const { power, might, rest } = voyageTechniqueStats(row);
+            typedTechnique = { skill: rowSkill.id, skillLabel: rowSkill.label, source: String(row.name), bonus: power, might, restTurns: rest };
+          } else toast.warning(`${String(row.name)} needs ${needs.text} ${rowSkill.label}; you make the move without it.`);
+        }
       }
       let guessed = picked ?? typedBreakthrough ?? typedTechnique ?? voyageGuessCheck(message, skills);
       // Not at stage 9 with a full bar: no realm breakthrough to roll, the attempt is a meditation.
@@ -12830,7 +12906,7 @@ function GameSurfaceComponent({
       const check: VoyageCheckPick =
         resting > 0 ? { skill: guessed.skill, skillLabel: guessed.skillLabel } : guessed;
       if (sourceKey && resting === 0) {
-        const turns = voyageTechniqueCooldown(check.bonus ?? 0);
+        const turns = check.restTurns ?? voyageTechniqueCooldown(check.bonus ?? 0);
         if (turns > 0) cooldowns[sourceKey] = turns;
       }
       // No rest mid-fight or during a breakthrough, and none sooner than the rest allows.
@@ -12961,7 +13037,7 @@ function GameSurfaceComponent({
           const turn = voyageFightTurn({
             foe,
             band,
-            techniquePower: resting > 0 ? 0 : (check.bonus ?? 0),
+            techniquePower: resting > 0 ? 0 : (check.might ?? check.bonus ?? 0),
             playerMax: healthNow.max,
             harmMult: rungMult * gameMult,
             damageType: (check.source ? voyageDamageTypeOf(check.source) : null) ?? voyageDamageType(message),
@@ -15368,6 +15444,14 @@ function GameSurfaceComponent({
                                 onSetQuantity={handleSetInventoryStackQuantity}
                                 onAction={handleVoyageAction}
                                 cooldowns={voyageCooldowns}
+                                skillBreakthrough={
+                                  voyageCharacterId.startsWith("persona:")
+                                    ? {
+                                        fails: (chatMeta.voyageSkillFails as Record<string, number> | undefined) ?? {},
+                                        onAttempt: handleVoyageSkillBreakthrough,
+                                      }
+                                    : undefined
+                                }
                                 sect={
                                   voyageContributionCounter && voyageCharacterId.startsWith("persona:")
                                     ? {

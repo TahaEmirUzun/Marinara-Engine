@@ -67,6 +67,9 @@ export function voyageSectOffers(input: {
   items: readonly BookEntry[];
   techniques: readonly RulesetCatalogEntry[];
   known: readonly string[];
+  /** The sheet's skill ranks and the ruleset's rank order, for techniques that ask for a rank. */
+  skillTiers?: Record<string, string | undefined>;
+  tiers?: ReadonlyArray<{ id: string; label: string }>;
 }): VoyageSectOffer[] {
   const rank = voyageSectRank(input.rankId);
   const price = (base: number) => Math.max(5, Math.round(base * (1 - rank.discount)));
@@ -106,6 +109,13 @@ export function voyageSectOffers(input: {
     });
   }
   const known = new Set(input.known.map((name) => name.toLowerCase()));
+  const rankLock = (row: Record<string, unknown>): string | null => {
+    const [skill, rank] = String(row.needs ?? "").split(":");
+    if (!skill || !rank || !input.tiers) return null;
+    const want = input.tiers.findIndex((tier) => tier.id === rank);
+    const have = input.tiers.findIndex((tier) => tier.id === (input.skillTiers?.[skill] ?? input.tiers![0]?.id));
+    return want >= 0 && have < want ? `Needs ${input.tiers[want]!.label} ${skill.replace(/_/g, " ")}.` : null;
+  };
   for (const entry of input.techniques) {
     const row = entry.rows?.[0]?.values as Record<string, unknown> | undefined;
     if (!row) continue;
@@ -120,7 +130,11 @@ export function voyageSectOffers(input: {
       note: String(row.notes ?? entry.summary ?? ""),
       tier,
       row,
-      ...(needs > input.realmIndex ? { locked: "Your realm is too low to grasp it yet." } : {}),
+      ...(needs > input.realmIndex
+        ? { locked: "Your realm is too low to grasp it yet." }
+        : rankLock(row)
+          ? { locked: rankLock(row)! }
+          : {}),
     });
   }
   return offers;

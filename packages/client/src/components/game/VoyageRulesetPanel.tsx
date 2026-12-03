@@ -78,6 +78,9 @@ export interface VoyageCheckPick {
   source?: string;
   /** What the technique adds on top of the sheet's own number. */
   bonus?: number;
+  /** P3-22: how hard the technique's hit lands, and the turns it rests after use. */
+  might?: number;
+  restTurns?: number;
   /** A training session: no roll; practice is paid once the message is sent and answered. */
   train?: boolean;
   /** A rest (the ruleset's rest id): it recovers once the message is sent and answered. */
@@ -114,6 +117,11 @@ export interface VoyageRulesetPanelProps {
   onEditSheet?: () => void;
   /** Turns each technique still needs before it can be used again, by lower-case name. */
   cooldowns?: Record<string, number>;
+  /** P3-22: a full skill bar waits for a breakthrough roll; earlier failures per skill make it easier. */
+  skillBreakthrough?: {
+    fails: Record<string, number>;
+    onAttempt: (skillId: string) => Promise<unknown> | void;
+  };
   /** Fork voyage-ui: the sect's Contribution Pavilion, when the game keeps a contribution counter. */
   sect?: {
     points: number;
@@ -128,6 +136,34 @@ export interface VoyageRulesetPanelProps {
  *  points of power, so a strong technique cannot be repeated every turn just because Qi allows. */
 export function voyageTechniqueCooldown(power: number): number {
   return power <= 2 ? 0 : Math.ceil(power / 3);
+}
+
+/** P3-22: rungs a technique's Power takes off the check (one per three). */
+export function voyageTechniqueRungs(power: number): number {
+  return Math.max(0, Math.floor(power / 3));
+}
+
+/** P3-22: a technique row's Might and Rest; rows written before the rebalance fall back to their Power. */
+export function voyageTechniqueStats(row: Record<string, unknown>): { power: number; might: number; rest: number } {
+  const power = Number(row.power ?? 0) || 0;
+  const might = row.might === undefined || row.might === null || row.might === "" ? power : Number(row.might) || 0;
+  const rest = row.rest === undefined || row.rest === null || row.rest === "" ? voyageTechniqueCooldown(power) : Number(row.rest) || 0;
+  return { power, might, rest };
+}
+
+/** P3-22: the skill rank a technique asks for ("swordsmanship:adept"), and whether the sheet has it. */
+export function voyageTechniqueNeeds(
+  row: Record<string, unknown>,
+  skillTiers: Record<string, string | undefined>,
+  tiers: ReadonlyArray<{ id: string; label: string }>,
+): { ok: boolean; text: string } {
+  const needs = typeof row.needs === "string" ? row.needs : "";
+  const [skill, rank] = needs.split(":");
+  if (!skill || !rank) return { ok: true, text: "" };
+  const want = tiers.findIndex((tier) => tier.id === rank);
+  const have = tiers.findIndex((tier) => tier.id === (skillTiers[skill] ?? tiers[0]?.id));
+  const label = tiers[want]?.label ?? rank;
+  return { ok: want < 0 || have >= want, text: label };
 }
 
 // ── Small pieces ──
@@ -743,6 +779,8 @@ function SectTab({ ctx }: { ctx: PanelContext }) {
     items: ctx.itemBook?.entries ?? [],
     techniques: catalogEntries(definition, "techniques"),
     known,
+    skillTiers: ctx.evaluated.skillTiers,
+    tiers: definition.resolution.proficiencyTiers,
   });
   const shown = offers.filter(
     (offer) =>
@@ -1354,6 +1392,12 @@ export async function voyageApplyTraining(
   const skills = definition.sheet.skills ?? [];
   const resolved = readRulesetLive(definition, build, sheet.live, items);
   const evaluated = evaluateRulesetSheet(definition, build, items ? { ...resolved, items } : resolved);
+  {
+    // P3-22: a full bar takes no more practice; the session would be wasted Stamina.
+    const mainTier = tiers.findIndex((t) => t.id === (evaluated.skillTiers[skillId] ?? tiers[0]!.id));
+    if (mainTier > 0 && mainTier < tiers.length - 1 && (resolved.progress?.[skillId] ?? 0) >= 99)
+      return { ok: false, message: `${label} is full: break through to the next rank first (Skills tab).` };
+  }
   const { length, effort } = sessionScale(text);
   const stamina = resolved.pools.find((p) => p.key === "stamina");
   const wanted = Math.round(VOYAGE_TRAIN_COST * length * effort);
@@ -1401,15 +1445,17 @@ export async function voyageApplyTraining(
       }
       continue;
     }
-    const next = (resolved.progress?.[id] ?? 0) + gain;
-    const rankUp = next >= 99 && tierIndex < tiers.length - 1;
-    ops.push({ op: "practice", skill: id, to: rankUp ? 0 : Math.min(99, next) });
+    // P3-22: the bar stops at full (99) and waits for a rank breakthrough; nothing ranks up by itself.
+    if (tierIndex >= tiers.length - 1) continue;
+    const before = resolved.progress?.[id] ?? 0;
     const name = skills.find((k) => k.id === id)?.label ?? id;
-    if (rankUp) {
-      raised[id] = tiers[tierIndex + 1]!.id;
-      ops.push({ op: "track", track: "breakthrough", by: 5 });
-      parts.push(`${name} rose to ${tiers[tierIndex + 1]!.label}!`);
-    } else parts.push(`${name} +${gain}%`);
+    if (before >= 99) {
+      if (id === skillId) parts.push(`${name} is ready to break through (no more practice until then)`);
+      continue;
+    }
+    const next = Math.min(99, before + gain);
+    ops.push({ op: "practice", skill: id, to: next });
+    parts.push(next >= 99 ? `${name} +${next - before}%: full, ready to break through!` : `${name} +${next - before}%`);
   }
   let live = sheet.live;
   for (const op of ops) {
@@ -1430,6 +1476,7 @@ function skillDescription(definition: RulesetDefinition, skillId: string): strin
 }
 
 function SkillsTab({ ctx }: { ctx: PanelContext }) {
+  const [busySkill, setBusySkill] = useState<string | null>(null);
   const { ruleset, evaluated, resolved } = ctx;
   const definition = ruleset.definition;
   const tiers = definition.resolution.proficiencyTiers;
@@ -1464,7 +1511,8 @@ function SkillsTab({ ctx }: { ctx: PanelContext }) {
       <SearchBox value={query} onChange={setQuery} placeholder="Search skills" />
       <p className="mt-3 text-[0.78rem] leading-relaxed text-white/50">
         Use puts the skill into your next action and rolls it. Train spends Stamina for practice; skills your path leans on and a
-        higher path affinity train faster. A full bar raises the rank.
+        higher path affinity train faster. A full bar opens a rank breakthrough: a roll that gets harder with every rank, easier
+        after each failure; a failure costs half the bar.
       </p>
       {groups
         .filter((group) => group.skills.length)
@@ -1478,6 +1526,10 @@ function SkillsTab({ ctx }: { ctx: PanelContext }) {
                 const trained = tier !== tiers[0]!.id;
                 const mod = evaluated.skillMods[skill.id] ?? 0;
                 const practice = resolved.progress?.[skill.id] ?? 0;
+                const tierIndex = tiers.findIndex((t) => t.id === tier);
+                const ready = trained && practice >= 99 && tierIndex < tiers.length - 1;
+                const nextTier = tiers[tierIndex + 1];
+                const fails = ctx.skillBreakthrough?.fails[skill.id] ?? 0;
                 return (
                   <Expandable
                     key={skill.id}
@@ -1492,8 +1544,8 @@ function SkillsTab({ ctx }: { ctx: PanelContext }) {
                         <span className="w-32 shrink-0">
                           <Bar value={practice} max={99} color="#38bdf8" />
                         </span>
-                        <span className="tabular-nums">
-                          {practice}% · {RANK_STEP_LABEL}
+                        <span className={cn("tabular-nums", ready && "text-amber-300")}>
+                          {ready ? "Ready to break through" : `${practice}% · ${RANK_STEP_LABEL}`}
                         </span>
                       </span>
                     }
@@ -1513,8 +1565,26 @@ function SkillsTab({ ctx }: { ctx: PanelContext }) {
                         : ""}
                       .
                     </p>
+                    {ready && (
+                      <p className="mt-1.5 text-[0.78rem] text-amber-300/90">
+                        The bar is full. Break through to {nextTier?.label}: the roll is harder at each rank
+                        {fails > 0 ? `, and ${Math.min(3, fails)} earlier failure${fails === 1 ? "" : "s"} make${fails === 1 ? "s" : ""} it easier` : ""}.
+                        A failure costs half the bar.
+                      </p>
+                    )}
                     <div className="mt-3 flex justify-end gap-2">
-                      <ActionButton tone="ghost" disabled={ruleset.readOnly} onClick={() => void train(skill.id, skill.label)}>
+                      {ready && ctx.skillBreakthrough && (
+                        <ActionButton
+                          disabled={ruleset.readOnly || busySkill !== null}
+                          onClick={() => {
+                            setBusySkill(skill.id);
+                            void Promise.resolve(ctx.skillBreakthrough!.onAttempt(skill.id)).finally(() => setBusySkill(null));
+                          }}
+                        >
+                          {busySkill === skill.id ? "Rolling…" : "Break through"}
+                        </ActionButton>
+                      )}
+                      <ActionButton tone="ghost" disabled={ruleset.readOnly || ready} onClick={() => void train(skill.id, skill.label)}>
                         <span className="flex items-center gap-1.5">
                           <Dumbbell size={13} /> Train
                         </span>
@@ -1637,11 +1707,13 @@ function techniqueOf(row: Row) {
     name: String(row.name ?? ""),
     notes: typeof row.notes === "string" ? row.notes : "",
     skill: typeof row.skill === "string" ? row.skill : "qi_control",
-    power: Number(row.power ?? 0),
     qi: Number(row.qi ?? 0),
     stamina: Number(row.stamina ?? 0),
     realm: Number(row.realm ?? 0),
     tier: typeof row.tier === "string" ? row.tier : "mortal",
+    ...voyageTechniqueStats(row),
+    style: typeof row.style === "string" ? row.style : "",
+    row,
   };
 }
 
@@ -1673,6 +1745,11 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
       toast.error(`${t.name} needs ${realmName(t.realm)}.`);
       return;
     }
+    const needs = voyageTechniqueNeeds(t.row, evaluated.skillTiers, definition.resolution.proficiencyTiers);
+    if (!needs.ok) {
+      toast.error(`${t.name} needs ${needs.text} ${skillLabel(t.skill)}.`);
+      return;
+    }
     const resting = ctx.cooldowns?.[t.name.toLowerCase()] ?? 0;
     if (resting > 0) {
       toast.error(`${t.name} is still recovering (${resting} more turn${resting === 1 ? "" : "s"}).`);
@@ -1683,11 +1760,16 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
       return;
     }
     // The cost is paid when the action is sent, with its check.
-    ctx.onAction?.(`Use ${t.name} to `, { skill: t.skill, skillLabel: skillLabel(t.skill), source: t.name, bonus: t.power });
+    ctx.onAction?.(`Use ${t.name} to `, { skill: t.skill, skillLabel: skillLabel(t.skill), source: t.name, bonus: t.power, might: t.might, restTurns: t.rest });
   };
 
   const learn = async (t: ReturnType<typeof techniqueOf>) => {
     if (realmIndex < t.realm) return;
+    const needs = voyageTechniqueNeeds(t.row, evaluated.skillTiers, definition.resolution.proficiencyTiers);
+    if (!needs.ok) {
+      toast.error(`${t.name} needs ${needs.text} ${skillLabel(t.skill)} before it can be learned.`);
+      return;
+    }
     const envelope = ruleset.envelope!;
     const lists = ((envelope.build as { lists?: Record<string, Row[]> }).lists ?? {}) as Record<string, Row[]>;
     const discovered = rowsOf(envelope, "discovered");
@@ -1704,8 +1786,10 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
   };
 
   const card = (t: ReturnType<typeof techniqueOf>, isLocked = false) => {
-    const realmOk = realmIndex >= t.realm;
-    const mod = (evaluated.skillMods[t.skill] ?? 0) + t.power;
+    const needs = voyageTechniqueNeeds(t.row, evaluated.skillTiers, definition.resolution.proficiencyTiers);
+    const realmOk = realmIndex >= t.realm && needs.ok;
+    const mod = evaluated.skillMods[t.skill] ?? 0;
+    const rungs = voyageTechniqueRungs(t.power);
     return (
       <Expandable
         key={`${isLocked ? "l" : "k"}-${t.name}`}
@@ -1719,8 +1803,10 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
         detail={
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>
-              {skillLabel(t.skill)} check (<span className="text-emerald-300">{signed(mod)}</span>)
+              {skillLabel(t.skill)} (<span className="text-emerald-300">{signed(mod)}</span>
+              {rungs > 0 ? <span className="text-emerald-300">, {rungs} easier</span> : null})
             </span>
+            {t.might > 0 && <span className="text-rose-300">Might {t.might}</span>}
             <span className="text-sky-300">{t.qi} Qi</span>
             <span className="text-amber-300">{t.stamina} Stamina</span>
             <span style={{ color: TIER_COLORS[t.tier] }} className="capitalize">
@@ -1732,10 +1818,12 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
         {t.notes && <p>{t.notes}</p>}
         <p className={cn("mt-1.5 text-[0.78rem]", realmOk ? "text-white/50" : "text-rose-300")}>
           Requires {realmName(t.realm)}
-          {realmOk ? "" : ` (you are ${realmName(realmIndex)})`}. Adds {signed(t.power)} to the {skillLabel(t.skill)} check.
-          {voyageTechniqueCooldown(t.power) > 0
-            ? ` Rests ${voyageTechniqueCooldown(t.power)} turn${voyageTechniqueCooldown(t.power) === 1 ? "" : "s"} after use.`
-            : " No cooldown."}
+          {needs.text ? ` and ${needs.text} ${skillLabel(t.skill)}` : ""}
+          {realmIndex < t.realm ? ` (you are ${realmName(realmIndex)})` : ""}
+          {!needs.ok ? ` (your ${skillLabel(t.skill)} is ${definition.resolution.proficiencyTiers.find((tier) => tier.id === evaluated.skillTiers[t.skill])?.label ?? "untrained"})` : ""}.
+          {` Power ${t.power}: ${rungs > 0 ? `the check is ${rungs} rung${rungs === 1 ? "" : "s"} easier` : "no easier check"}.`}
+          {t.might > 0 ? ` Might ${t.might}: hits ${Math.round(t.might * 10)}% harder.` : ""}
+          {t.rest > 0 ? ` Rests ${t.rest} turn${t.rest === 1 ? "" : "s"} after use.` : " No cooldown."}
           {(ctx.cooldowns?.[t.name.toLowerCase()] ?? 0) > 0 && (
             <span className="text-amber-300"> Recovering: {ctx.cooldowns?.[t.name.toLowerCase()]} turn(s).</span>
           )}
