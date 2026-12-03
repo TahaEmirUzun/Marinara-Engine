@@ -1115,11 +1115,17 @@ function formatSkillCheckLogContent(
     };
   });
   return [
-    ...diceRolls.map((roll, index): NarrationSegment => ({
-      id: `${message.id}-dice-roll-log-${index}`,
-      type: "system",
-      content: `🎲 ${roll.notation}: ${roll.rolls.join(" + ")}${roll.modifier ? ` ${roll.modifier > 0 ? "+" : "−"} ${Math.abs(roll.modifier)}` : ""} = ${roll.total}`,
-    })),
+    ...diceRolls.map((roll, index): NarrationSegment => {
+      // Fork voyage-ui: a roll the Game Master made while telling the turn colours the story only;
+      // it is named so, apart from the player's own checks, which change the sheet.
+      const gmRoll = message.role !== "user";
+      const label = String((roll as { label?: unknown }).label ?? "").trim();
+      return {
+        id: `${message.id}-dice-roll-log-${index}`,
+        type: "system",
+        content: `🎲 ${gmRoll ? `GM roll (story only)${label ? ` · ${label}` : ""}: ` : ""}${roll.notation}: ${roll.rolls.join(" + ")}${roll.modifier ? ` ${roll.modifier > 0 ? "+" : "−"} ${Math.abs(roll.modifier)}` : ""} = ${roll.total}`,
+      };
+    }),
     ...checkSegments,
     ...formatGameDiceTurnNoticeSegments(message, localizeUi),
   ];
@@ -2910,17 +2916,33 @@ export function GameNarration({
       if (msg.role === "user") {
         const playerName = personaInfo?.name || "You";
         const color = personaDialogueColor;
+        // Fork voyage-ui: the player's own check (rolled by the game, it changes the sheet) is shown
+        // as its own line, and the engine notes are kept out of the player's words.
+        const check = /\[Check already rolled:\s*([^\]]*?)\s+against\s+([^.\]]+)\.\s*Outcome:\s*([^.\]]+)/i.exec(msg.content);
+        const words = msg.content.replace(/\s*\[(Check already rolled|Cultivation|Rest|Not ready|Heavenly tribulation|At the sect|Training)[^\]]*\]/gi, "").trim();
         return prepareEntry(msg, [
           {
             id: `${msg.id}-player-log`,
             type: "dialogue",
             speaker: playerName,
-            content: msg.content,
+            content: words || msg.content,
             color,
             sourceMessageId: msg.id,
             sourceSegmentIndex: 0,
             sourceRole: msg.role,
           },
+          ...(check
+            ? [
+                {
+                  id: `${msg.id}-voyage-check-log`,
+                  type: "system" as const,
+                  content: `🎯 Your check: ${check[1]} vs ${check[2]} → ${check[3]}`,
+                  sourceMessageId: msg.id,
+                  sourceSegmentIndex: 1,
+                  sourceRole: msg.role,
+                },
+              ]
+            : []),
         ]);
       }
 
