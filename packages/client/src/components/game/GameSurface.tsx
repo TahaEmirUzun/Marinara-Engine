@@ -8212,6 +8212,9 @@ function GameSurfaceComponent({
    * writes the stacks, the detailed inventory and the journal together. Resolves to one result per
    * operation; throws when the request itself fails, and then nothing changed.
    */
+  // Fork voyage-ui: what the game gave between turns (a finished quest's reward), told to the Game
+  // Master with the player's next message so the story can mention exactly that.
+  const voyageNoteRef = useRef("");
   const sendInventory = useCallback(
     async <T extends { inventory: GameInventoryStack[]; playerStats?: PlayerStats; rulesetLive?: RulesetLiveStates }>(
       send: (chatId: string) => Promise<T>,
@@ -8464,6 +8467,44 @@ function GameSurfaceComponent({
           toast.success(`${what}: ${result.quest.name}`, {
             description: result.quest.objective ? `Objective: ${result.quest.objective}` : undefined,
           });
+          // Deterministic rewards (Voyage's quest triggers pay set rewards): a step of a quest pays
+          // sect contribution, a finished quest more, scaled by realm, plus a roll on the realm's loot
+          // table, once per quest. Only in a ruleset game; the Game Master is told the exact result.
+          const rsSheet = rulesetSheetForRef.current?.(player?.id ?? null);
+          if (rsSheet?.status === "ok" && rsSheet.envelope && result.quest.status !== "new") {
+            const realmIndex = voyageRealmIndex(
+              rsSheet.definition,
+              (rsSheet.envelope.build as { fields?: Record<string, unknown> }).fields?.realm,
+            );
+            const finished = result.quest.status === "completed";
+            const points = Math.round((finished ? 20 : 4) * (1 + realmIndex / 2));
+            const rewardLines: string[] = [];
+            const counter = useGameModeStore
+              .getState()
+              .hudWidgets.find((widget) => widget.type === "counter" && /contribution|merit|sect points/i.test(widget.label));
+            if (counter) {
+              const next = applyWidgetUpdate({
+                widgetId: counter.id,
+                changes: { count: Number(counter.config.count ?? 0) + points },
+              });
+              syncHudWidgetsToChatCache(next);
+              rewardLines.push(`${points} ${counter.label.toLowerCase()}`);
+            }
+            if (finished) {
+              const table = voyageFoeLootTable(realmIndex, "strong");
+              const looted = await sendInventory((id) =>
+                api.post<{ loot: Array<{ name: string; quantity: number }>; inventory: GameInventoryStack[] }>(
+                  "/game/inventory/loot",
+                  { chatId: id, fight: `quest:${result.quest!.name.toLowerCase()}`, defeated: 1, tables: [table] },
+                ),
+              ).catch(() => undefined);
+              for (const drop of looted?.loot ?? []) if (drop.quantity > 0) rewardLines.push(`${drop.quantity} x ${drop.name}`);
+            }
+            if (rewardLines.length > 0) {
+              toast.success(`Reward: ${rewardLines.join(", ")}`, { description: result.quest.name });
+              voyageNoteRef.current += `\n[${finished ? "Quest completed" : "Quest step done"}: ${result.quest.name}. The game has already given: ${rewardLines.join(", ")}. Mention it if it fits; add no other reward.]`;
+            }
+          }
         }
         if (result.technique) {
           toast.success(`Technique discovered: ${result.technique}`, {
@@ -12527,6 +12568,11 @@ function GameSurfaceComponent({
       attachments?: Array<{ type: string; data: string }>,
       options?: { commitPendingMove?: boolean; pendingSpatialTransition?: PendingSpatialTransition },
     ) => {
+      const voyageTakeNote = () => {
+        const note = voyageNoteRef.current;
+        voyageNoteRef.current = "";
+        return note;
+      };
       const definition = gameRuleset.status === "ok" ? gameRuleset.definition : null;
       const picked = voyageCheck;
       setVoyageCheck(null);
@@ -12550,7 +12596,7 @@ function GameSurfaceComponent({
         if (restingTurns === 0) ticked[trainKey] = VOYAGE_TRAIN_REST;
         setVoyageCooldowns(ticked);
         void api.patch(`/chats/${activeChatId}/metadata`, { voyageCooldowns: ticked }).catch(() => undefined);
-        const sent = await handleSendGameTurn(message, attachments, options);
+        const sent = await handleSendGameTurn(message + voyageTakeNote(), attachments, options);
         if (restingTurns > 0) {
           const left = restingTurns - 1;
           toast.error(
@@ -12573,7 +12619,7 @@ function GameSurfaceComponent({
         return sent;
       }
       if (!definition || !activeChatId || (!picked && voyageCheckMode === "off") || /\[(skill_check|dice)\b/i.test(message)) {
-        return handleSendGameTurn(message, attachments, options);
+        return handleSendGameTurn(message + voyageTakeNote(), attachments, options);
       }
       const skills = definition.sheet.skills ?? [];
       // Every sent turn brings each resting technique a turn closer; one still resting is tried as
@@ -12613,7 +12659,7 @@ function GameSurfaceComponent({
           setVoyageCooldowns(cooldowns);
           void api.patch(`/chats/${activeChatId}/metadata`, { voyageCooldowns: cooldowns }).catch(() => undefined);
         }
-        return handleSendGameTurn(message, attachments, options);
+        return handleSendGameTurn(message + voyageTakeNote(), attachments, options);
       }
       const sourceKey = guessed.source?.toLowerCase();
       const resting = sourceKey ? (voyageCooldowns[sourceKey] ?? 0) : 0;
@@ -12854,7 +12900,7 @@ function GameSurfaceComponent({
       }
       if (restNow)
         outcomeLine += `\n[Rest: the game restores qi, stamina and health itself once this turn is told; narrate the rest without numbers.]`;
-      const sent = await handleSendGameTurn(`${message}${outcomeLine}`, attachments, options);
+      const sent = await handleSendGameTurn(`${message}${outcomeLine}${voyageTakeNote()}`, attachments, options);
       if (restNow) {
         // The sheet as it stands after the Game Master's turn, so the rest lands on the latest pools.
         const player = partyMembers.find((member) => member.id.startsWith("persona:"));

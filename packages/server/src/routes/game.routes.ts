@@ -10136,7 +10136,8 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
         // A known quest only moves when its objective was done or it was finished: a "progress" report
         // without either is the model restating it, and would only reword the objective and toast.
         const questMoves = !!report.quest && (!target || report.objectiveDone || report.quest.status === "completed");
-        if (questMoves || (target && report.objectiveDone)) {
+        // A finished quest stays finished: a later report about it pays nothing again.
+        if (target?.status !== "completed" && (questMoves || (target && report.objectiveDone))) {
           const name = target?.name ?? report.quest!.name;
           const open = (target?.objectives ?? []).filter((o) => !o.startsWith("[Done]"));
           const done = (target?.objectives ?? []).filter((o) => o.startsWith("[Done]"));
