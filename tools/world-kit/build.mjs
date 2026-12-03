@@ -160,6 +160,68 @@ let roots = [
   ["heavenly", "Heavenly Root", "One in ten thousand. The heavens favour and envy you.", { wis: 2, int: 1 }],
 ];
 
+
+// ── Voyage-style creation layers (from the Voyage murim setup: meridians, qi foundation, story start) ──
+// [id, label, summary, abilityAdds, trainedSkills]
+const MERIDIANS = [
+  ["healthy", "Healthy Meridians", "Normal, healthy meridians: nothing holds you back.", {}, []],
+  ["wide", "Wide Meridians", "Unusually wide meridians: qi floods through.", { wis: 1 }, ["qi_control"]],
+  ["bridge", "Life-and-Death Bridge Opened", "A rare gate opened at birth; qi circulates the whole body.", { con: 1, wis: 1 }, []],
+  ["marrow", "Marrow Washed in Infancy", "A master washed your marrow as a baby; your foundation is flawless.", { con: 2 }, []],
+  ["reversed", "Reversed Meridians", "Your qi flows backwards: strange arts come easy, orthodox ones hard.", { int: 1 }, ["formations"]],
+  ["poison", "Poison-Steeped Meridians", "Soaked in poison since childhood; venom barely touches you.", { con: 1 }, ["medicine"]],
+  ["sealed", "Sealed by a Master", "A seal holds your power back. One day it breaks.", { wis: 1 }, ["insight"]],
+  ["blocked", "Blocked Meridians", "Blocked meridians: everyone thinks you are a cripple. A weak start with a story to tell.", { str: 1 }, ["endurance"]],
+  ["crippled", "Crippled Dantian", "Your dantian was shattered. You trained the body instead.", { str: 2 }, ["athletics"]],
+];
+const QI_FOUNDATIONS = [
+  ["balanced", "Balanced Foundation", "A steady, ordinary foundation.", {}, []],
+  ["vast", "Vast Reserves", "A deep well of qi.", { con: 1 }, []],
+  ["sea", "Sea of Qi", "Qi like an ocean, hard to steer.", { wis: 1 }, []],
+  ["pure", "Pure but Shallow", "Clean, precise qi; not much of it.", { int: 1 }, ["qi_control"]],
+  ["stolen", "Stolen Energy", "You learned to absorb others' qi. Dangerous, if found out.", { cha: 1 }, ["deception"]],
+  ["blood", "Demonic Shortcut", "Blood reversal: fast power at a price.", { str: 1 }, ["intimidation"]],
+];
+// Story starts: each is the opening situation the Game Master begins with.
+const STORY_STARTS = [
+  ["fallen-sect-debt", "The Fallen Sect's Debt", "A ruined sword sect, nine starving disciples and a creditor at the gate."],
+  ["return-day-before", "Return to the Day Before", "You died at the peak. You wake in your weak young body, years earlier."],
+  ["heavenly-demon-wakes", "The Heavenly Demon Wakes", "A feared demon lord opens his eyes in a weak young body: yours."],
+  ["dragon-phoenix", "The Dragon-Phoenix Gathering", "The tournament of young talents is about to begin."],
+  ["servant-clan", "Servant of the Great Clan", "You sweep the training yard while the clan's children learn martial arts."],
+  ["crippled-genius", "Crippled Genius", "Once the pride of your sect, now a cripple everyone pities or despises."],
+  ["transmigrated", "Transmigrated into the Novel", "You read this novel last night. Now you are in it, a minor character who dies in chapter three."],
+  ["modern-soul", "Modern Soul, Cultivator Body", "A modern office worker dies and wakes up as an outer disciple."],
+  ["last-disciple", "Last Disciple of the Hundred Rivers", "Your sect was wiped out in one night ten years ago. You are the last."],
+  ["beggar-bridge", "Beggar on the Bridge", "No sect, no name, a bowl and a hidden talent."],
+  ["demonic-cult-child", "Demonic Cult Child", "Raised in the Blood Training Grounds; today you take your final trial."],
+  ["monk-leaves", "The Monk Leaves the Mountain", "A temple novice steps into the world for the first time."],
+  ["escort-black-pine", "Escort through Black Pine Ridge", "A silver shipment, a bandit road and a secret in the cargo."],
+  ["drunken-crane", "Inn Brawl at the Drunken Crane", "Every story starts in an inn. This one starts with a broken table."],
+  ["fall-cave", "Fall into the Cave", "You fall off a cliff. Of course there is a hidden master's cave at the bottom."],
+  ["snow-lotus", "Heavenly Snow Lotus", "A thousand-year lotus is about to bloom, and everyone wants it."],
+  ["assassination", "The Assassination Contract", "A name on a slip of paper and a fee too large to refuse."],
+  ["pirates", "Pirates of the Sea of Blood", "A ship, a storm and a crew that sells cultivators by the pound."],
+  ["princes-war", "The Princes' War", "The Emperor is dying; every prince is recruiting cultivators."],
+  ["demon-last-order", "The Demon Lord's Last Order", "A dying demon lord summons you and gives you one task."],
+  ["alliance-election", "The Alliance Election", "Votes, bribes and murder for the leadership of the righteous alliance."],
+  ["bamboo-monster", "Monster in the Bamboo Sea", "A spirit beast hunts travelers in the bamboo forest."],
+  ["river-bandits", "River Bandits", "The river fort has stopped every boat for a month."],
+  ["ferry-return", "Ferry of No Return", "Passengers board the night ferry; fewer arrive."],
+  ["first-emperor-tomb", "Tomb of the First Emperor", "The tomb has opened for the first time in a thousand years."],
+  ["peach-island", "Peach Blossom Island", "An island of formations where a hermit master takes one disciple a generation."],
+  ["capital-scholars", "Scholars of the Capital", "Scholars and martial artists gather in the capital for the exams."],
+  ["gambling-den", "The Gambling Den", "A dice game where the stakes are lives."],
+  ["ghost-wail", "Ghost Wail Valley", "Captured by the evil path; the cage door is not locked well."],
+  ["glacier-blood", "Blood under the Glacier", "Something stirs beneath the snow plateau."],
+  ["hidden-valley", "The Hidden Valley", "Lost in fog, you find an old man and his chickens. He is not an old man."],
+  ["lake-romance", "Lantern Lake Romance", "Lanterns, barges and a stranger who knows your name."],
+  ["merchant-gambit", "Merchant's Gambit", "Trade, debts and a caravan of spirit herbs."],
+  ["restore-sect", "Restore the Sect", "Rebuild a fallen sect from debts and ruins to the great sects."],
+  ["wandering-sword", "Wandering Swordsman", "Free roaming: inns, roads, duels and wine."],
+  ["calamity", "Blood and Calamity", "Brutal and deadly: the Calamity has begun."],
+];
+
 let fates = [
   ["stubborn", "Stubborn Heart", "Never yields. Refuses to break under pressure.", { con: 1 }, ["endurance"]],
   ["cunning", "Cunning Mind", "Sees the angle in every deal.", { int: 1 }, ["deception"]],
@@ -725,6 +787,9 @@ const ruleset = {
         { id: "origin", label: "Origin", kind: "catalog", catalog: "origins", field: "origin" },
         { id: "root", label: "Spirit Root", kind: "catalog", catalog: "roots", field: "spirit_root" },
         { id: "path", label: "Path", kind: "catalog", catalog: "paths", field: "path", min: 0 },
+        { id: "start", label: "Story Start", kind: "catalog", catalog: "story_starts", min: 0, max: 1 },
+        { id: "meridians", label: "Meridians & Dantian", kind: "catalog", catalog: "meridians", min: 0, max: 1 },
+        { id: "qi_foundation", label: "Qi Foundation", kind: "catalog", catalog: "qi_foundations", min: 0, max: 1 },
         { id: "fate", label: "Fate", kind: "catalog", catalog: "fates", min: 1, max: 2 },
         { id: "scores", label: "Attributes", kind: "abilities", methods: { pointBuy: { budget: 12, costs: [[8, 0], [9, 1], [10, 2], [11, 3], [12, 4], [13, 5], [14, 7], [15, 9]] }, manual: true } },
         { id: "skills", label: "Skills", kind: "trained", choose: [{ what: "skills", count: 2 }] },
@@ -858,6 +923,35 @@ const ruleset = {
         filters: { kind: "path" },
         rows: [row("traits", label, fx(add, skills))],
         grants: { abilities: { add }, trained: { skills }, sets: { path: id } },
+      })),
+    },
+    {
+      id: "meridians",
+      label: "Meridians & Dantian",
+      feeds: ["traits"],
+      entries: MERIDIANS.map(([id, label, summary, add, skills]) => ({
+        id, label, summary,
+        rows: [row("traits", label, fx(add, skills))],
+        grants: skills.length ? { abilities: { add }, trained: { skills } } : { abilities: { add } },
+      })),
+    },
+    {
+      id: "qi_foundations",
+      label: "Qi Foundation",
+      feeds: ["traits"],
+      entries: QI_FOUNDATIONS.map(([id, label, summary, add, skills]) => ({
+        id, label, summary,
+        rows: [row("traits", label, fx(add, skills))],
+        grants: skills.length ? { abilities: { add }, trained: { skills } } : { abilities: { add } },
+      })),
+    },
+    {
+      id: "story_starts",
+      label: "Story Start",
+      feeds: ["traits"],
+      entries: STORY_STARTS.map(([id, label, summary]) => ({
+        id, label, summary,
+        rows: [row("traits", `Story start: ${label}`, `${summary} Open the story here.`)],
       })),
     },
     {

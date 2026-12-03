@@ -1,0 +1,414 @@
+{
+ "worldOverview": "The Azure Mountain Expanse is a land of nine great sects, ruling clans and a demonic cult pushed into the western wastes. Cultivators climb from Body Tempering through Qi Condensation, Foundation Establishment, Core Formation and Nascent Soul, nine stages a realm; beyond that, Soul Transformation and Void Refinement belong to living legends. Spirit stones are the cultivators' coin, mortals trade silver, and contribution points buy a sect's techniques, pills and favour.\n\nThirty years ago the Ashen Plum Sword Sect stood among the nine. Then its sect master died in the Battle of Red Pass, its treasury was emptied by debts nobody remembers signing, and the great sects carved up its spirit fields. Now nine starving disciples hold a leaking mountain hall on Mount Hanyu, a creditor's men camp at the gate, and the sect's lost sword manual is rumoured to be hidden somewhere on the mountain.",
+ "storyArc": "Yan Qing is the last core disciple of the Ashen Plum Sword Sect, a Body Tempering cultivator with a sealed dantian and a debt of ten thousand spirit stones hanging over the hall. The Golden Abacus Chamber of Commerce gives the sect one season to pay or hand over the mountain. To save it, Yan Qing must win contracts, recover the lost Ashen Plum Sword Manual and recruit disciples worth teaching, while the Heavenly Sword Sect quietly pays the creditor to make sure the debt is never cleared.\n\nThe arc climbs from debts and bandit roads to the Dragon-Phoenix Gathering of young talents, where the sect's name can be restored in front of the nine great sects, and ends when Yan Qing learns who really signed the debt on the night the sect master died.",
+ "plotTwists": [
+  "The debt was forged by the sect's own Second Elder, Lu Wenbo, who traded the sect for a seat in the Heavenly Sword Sect | clue: the debt contract's seal is newer than the sect master's death | false explanation: the creditor forged it | reveal: when Yan Qing reaches Qi Condensation Stage 5 or finds the old ledger | fallout: Lu Wenbo, now a Heavenly Sword elder, comes to silence the sect himself",
+  "The seal on Yan Qing's dantian was placed by the late sect master to hide a Sword Bone | clue: swords hum when Yan Qing is angry | false explanation: a childhood poisoning | reveal: at the first realm breakthrough | fallout: every great sect wants the Sword Bone, alive or dead",
+  "Madam Qiu of the Golden Abacus does not want the mountain, she wants the spirit vein sleeping under it | clue: her surveyors measure qi, not land | false explanation: plain greed | reveal: when the sect stops paying for a second month | fallout: she will bargain, and her bargain is better than the Heavenly Sword Sect's",
+  "Old Bai the cook is Bai Wuchen, the Drunken Sword Saint, hiding from his own legend | clue: he cuts vegetables without touching them | false explanation: a retired soldier | reveal: when the sect is truly about to fall | fallout: one cut that ends a fight and starts a war"
+ ],
+ "startingMap": {
+  "name": "Mount Hanyu and Surroundings",
+  "description": "A poor sect mountain above a river town, with a bandit road to the great sects.",
+  "regions": [
+   {
+    "id": "ashen_hall",
+    "name": "Ashen Plum Hall",
+    "description": "The sect's last hall: leaking roof, cracked training stones and a plum tree that blooms ash-grey.",
+    "type": "building",
+    "connectedTo": [
+     "gate",
+     "kitchen",
+     "manual_pavilion",
+     "back_peak"
+    ],
+    "discovered": true
+   },
+   {
+    "id": "gate",
+    "name": "Mountain Gate",
+    "description": "A broken stone gate where the creditor's men camp and drink.",
+    "type": "building",
+    "connectedTo": [
+     "ashen_hall",
+     "hanyu_town"
+    ],
+    "discovered": true
+   },
+   {
+    "id": "kitchen",
+    "name": "Old Kitchen",
+    "description": "Old Bai's smoky kitchen, the warmest room on the mountain.",
+    "type": "building",
+    "connectedTo": [
+     "ashen_hall"
+    ],
+    "discovered": true
+   },
+   {
+    "id": "manual_pavilion",
+    "name": "Empty Manual Pavilion",
+    "description": "Bare shelves where the sect's scriptures once stood.",
+    "type": "building",
+    "connectedTo": [
+     "ashen_hall"
+    ],
+    "discovered": true
+   },
+   {
+    "id": "back_peak",
+    "name": "Back Peak",
+    "description": "Cliffs, an old sword pool and the founders' graves.",
+    "type": "wilderness",
+    "connectedTo": [
+     "ashen_hall",
+     "sword_pool"
+    ],
+    "discovered": true
+   },
+   {
+    "id": "sword_pool",
+    "name": "Sword Washing Pool",
+    "description": "A cold pool where the founders washed their swords; something glints at the bottom.",
+    "type": "wilderness",
+    "connectedTo": [
+     "back_peak"
+    ],
+    "discovered": false
+   },
+   {
+    "id": "hanyu_town",
+    "name": "Hanyu Town",
+    "description": "A river market town of inns, gambling dens and escort agencies.",
+    "type": "town",
+    "connectedTo": [
+     "gate",
+     "drunken_crane",
+     "abacus_branch",
+     "black_pine",
+     "river_docks"
+    ],
+    "discovered": true
+   },
+   {
+    "id": "drunken_crane",
+    "name": "Drunken Crane Inn",
+    "description": "Every story starts in an inn; this one has a notice board of contracts.",
+    "type": "building",
+    "connectedTo": [
+     "hanyu_town"
+    ],
+    "discovered": true
+   },
+   {
+    "id": "abacus_branch",
+    "name": "Golden Abacus Branch",
+    "description": "The creditor's gilded counting house.",
+    "type": "building",
+    "connectedTo": [
+     "hanyu_town"
+    ],
+    "discovered": true
+   },
+   {
+    "id": "river_docks",
+    "name": "River Docks",
+    "description": "Barges, smugglers and the night ferry downriver.",
+    "type": "town",
+    "connectedTo": [
+     "hanyu_town",
+     "river_fort"
+    ],
+    "discovered": true
+   },
+   {
+    "id": "river_fort",
+    "name": "Black Water River Fort",
+    "description": "A bandit fort that has stopped every boat for a month.",
+    "type": "dungeon",
+    "connectedTo": [
+     "river_docks"
+    ],
+    "discovered": false
+   },
+   {
+    "id": "black_pine",
+    "name": "Black Pine Ridge",
+    "description": "A bandit road through dark pines, the shortest way to the capital.",
+    "type": "wilderness",
+    "connectedTo": [
+     "hanyu_town",
+     "bamboo_sea",
+     "heavenly_sword"
+    ],
+    "discovered": true
+   },
+   {
+    "id": "bamboo_sea",
+    "name": "Bamboo Sea",
+    "description": "An endless bamboo forest where a spirit beast hunts travelers.",
+    "type": "wilderness",
+    "connectedTo": [
+     "black_pine"
+    ],
+    "discovered": false
+   },
+   {
+    "id": "heavenly_sword",
+    "name": "Heavenly Sword Sect",
+    "description": "White jade halls of the strongest sword sect in the expanse.",
+    "type": "building",
+    "connectedTo": [
+     "black_pine",
+     "mujin_city"
+    ],
+    "discovered": false
+   },
+   {
+    "id": "mujin_city",
+    "name": "Mujin City",
+    "description": "The walled city that hosts the Dragon-Phoenix Gathering.",
+    "type": "town",
+    "connectedTo": [
+     "heavenly_sword"
+    ],
+    "discovered": false
+   }
+  ]
+ },
+ "startingNpcs": [
+  {
+   "name": "Mei Ling",
+   "role": "ally",
+   "description": "Body Tempering Stage 6. The sect's second disciple, a sharp-tongued girl the late master found starving in a ditch; she keeps the sect's accounts and the other seven disciples fed. Wants to keep the hall standing one more month. Secret: she has been selling her own blood to an alchemist to buy rice. Techniques: Falling Leaf Sword, Iron Skin Art. Treasures: Purple Bamboo Sword, Red String Luck Charm.",
+   "location": "ashen_hall",
+   "reputation": 30
+  },
+  {
+   "name": "Old Bai",
+   "role": "mentor",
+   "description": "Seems a mortal cook; truly beyond Soul Transformation, the Drunken Sword Saint in hiding. Drank away his fame after failing to save his own disciple; came to the Ashen Plum to die quietly. Wants to be left alone, and to see one more student worth teaching. Secret: he could end the debt in an afternoon and has sworn never to draw a sword again. Techniques: One Sword Severs Heaven, Void Walking Step. Treasures: a battered wine gourd, the Heaven Severing Sword buried under the plum tree.",
+   "location": "kitchen",
+   "reputation": 20
+  },
+  {
+   "name": "Steward Hou",
+   "role": "antagonist",
+   "description": "Qi Condensation Stage 4. Debt collector for the Golden Abacus, a former escort guard who enjoys the job a little too much. Wants the sect to miss a payment so he can claim the hall. Secret: he skims a tenth of every payment. Techniques: Collapsing Mountain Palm, Black Tiger Claw. Treasures: Bronze Ring Saber, Wolf Leather Vest.",
+   "location": "gate",
+   "reputation": -30
+  },
+  {
+   "name": "Madam Qiu",
+   "role": "neutral",
+   "description": "Foundation Establishment Stage 3. Head of the Golden Abacus branch, polite as silk and colder than coins. Rose from a pawnshop girl to a branch head by never losing a bet. Wants the spirit vein under Mount Hanyu. Secret: she would rather partner with the sect than with the Heavenly Sword Sect, if it proves worth the risk. Techniques: Phantom Flash, Divine Sense Sweep. Treasures: Spirit Gathering Ring, Qiankun Storage Pouch.",
+   "location": "abacus_branch",
+   "reputation": 0
+  },
+  {
+   "name": "Jin Ho",
+   "role": "rival",
+   "description": "Body Tempering Stage 9. Talented young heir of the Jin escort agency, proud and loud, who sees the Ashen Plum as a joke. Wants to beat a core disciple in public before the Gathering. Secret: his family owes the Golden Abacus too. Techniques: Crescent Moon Slash, Cloud Ladder Step. Treasures: Frost Edge Sword, Cloud Step Boots.",
+   "location": "drunken_crane",
+   "reputation": -10
+  },
+  {
+   "name": "Seo Ah",
+   "role": "ally",
+   "description": "Qi Condensation Stage 2. A runaway demonic cult child working the docks as a porter. Raised in the Blood Training Grounds, she fled her final trial. Wants a sect that will not ask where she came from. Secret: the cult has sent hunters after her. Techniques: Shadow Concealment Art, Flying Needle Rain. Treasures: Jade Hairpin, Willow Leaf Knives.",
+   "location": "river_docks",
+   "reputation": 10
+  },
+  {
+   "name": "Iron Fang",
+   "role": "antagonist",
+   "description": "Qi Condensation Stage 8. Leader of the river bandits, a disgraced escort master who blames the sects for everything. Wants a toll on every boat and a sect manual to sell. Secret: the Heavenly Sword Sect pays him to keep trade away from Hanyu Town. Techniques: Dragon Elephant Fist, War God Stomp. Treasures: Black Iron Scale Armor, Black Tortoise Shield.",
+   "location": "river_fort",
+   "reputation": -50
+  },
+  {
+   "name": "Lu Wenbo",
+   "role": "antagonist",
+   "description": "Core Formation Stage 2. Former Second Elder of the Ashen Plum, now an outer elder of the Heavenly Sword Sect. Betrayed his master for a seat at the great table and has lied about it for thirty years. Wants the Ashen Plum gone and its Sword Bone heir under his control. Secret: he forged the debt. Techniques: Three Thousand Threads Sword, Sword Intent Domain. Treasures: Cold Moon Sword, Vermilion Phoenix Robe.",
+   "location": "heavenly_sword",
+   "reputation": -60
+  },
+  {
+   "name": "Elder Han Seol",
+   "role": "neutral",
+   "description": "Nascent Soul Stage 1. The Heavenly Sword Sect's discipline elder, strict and fair, who still remembers the Ashen Plum's sect master as a friend. Wants the Dragon-Phoenix Gathering to be clean. Secret: she suspects Lu Wenbo and lacks proof. Techniques: Star-Falling Sword, Indestructible Vajra Body. Treasures: Dragon Bone Sword, Heaven Eye Crown.",
+   "location": "heavenly_sword",
+   "reputation": 0
+  },
+  {
+   "name": "The Bamboo Sea Beast",
+   "role": "antagonist",
+   "description": "A spirit beast at the peak of Qi Condensation, a white-striped tiger with a glowing core. It hunts travelers because poachers killed its cubs. Wants to be left alone, or revenge. Secret: its core could open a sealed dantian. Techniques: Black Tiger Claw, Phantom Flash.",
+   "location": "bamboo_sea",
+   "reputation": -20
+  }
+ ],
+ "partyArcs": [],
+ "characterCards": [
+  {
+   "name": "Yan Qing",
+   "shortDescription": "The last core disciple of the fallen Ashen Plum Sword Sect, Body Tempering Stage 3 with a sealed dantian, a mountain of debt and nine hungry juniors depending on him.",
+   "class": "Core Disciple (Sword Path)",
+   "abilities": [
+    "Basic Breathing Art",
+    "Falling Leaf Sword"
+   ],
+   "strengths": [
+    "Patient and stubborn",
+    "Reads people quickly"
+   ],
+   "weaknesses": [
+    "Sealed dantian slows his qi",
+    "No money, no backing, a famous debt"
+   ],
+   "temperament": "protective",
+   "extra": {
+    "voice": "Calm and dry, with a sudden temper.",
+    "personalStake": "Keep the Ashen Plum alive and find out who signed the debt.",
+    "temptation": "Selling the hall's last secret to Madam Qiu.",
+    "key": "Male, 18, lean, black hair in a high ponytail, dark eyes, faded white sect robe with an ash-grey plum, a chipped practice sword"
+   }
+  }
+ ],
+ "artStylePrompt": "Korean murim manhwa illustration, ink-wash mountains, muted greys with plum-red accents, dramatic lighting",
+ "blueprint": {
+  "campaignPlan": {
+   "openingSituation": "Dawn at the Mountain Gate: Steward Hou and four debt collectors arrive for the monthly payment of five hundred spirit stones, the hall has eighty, and Mei Ling is already arguing with them.",
+   "pressureClocks": [
+    {
+     "name": "The Golden Abacus Debt",
+     "steps": 8,
+     "current": 0,
+     "failure": "The Golden Abacus claims Mount Hanyu and the sect is dissolved."
+    },
+    {
+     "name": "Dragon-Phoenix Gathering",
+     "steps": 10,
+     "current": 0,
+     "failure": "The Gathering opens without the Ashen Plum; the sect's name is struck from the list of sects."
+    },
+    {
+     "name": "Cult Hunters",
+     "steps": 6,
+     "current": 0,
+     "failure": "The demonic cult's hunters find Seo Ah and whoever shelters her."
+    }
+   ],
+   "factions": [
+    {
+     "name": "Golden Abacus Chamber of Commerce",
+     "goal": "The spirit vein under Mount Hanyu",
+     "method": "Debts, contracts and patience",
+     "secret": "Madam Qiu would partner with a sect that proves itself"
+    },
+    {
+     "name": "Heavenly Sword Sect",
+     "goal": "Bury the Ashen Plum and its Sword Bone heir",
+     "method": "Bribes, bandits and Lu Wenbo",
+     "secret": "Lu Wenbo forged the debt"
+    },
+    {
+     "name": "Blood Training Grounds",
+     "goal": "Recover their runaway, Seo Ah",
+     "method": "Hunters in disguise",
+     "secret": "She carries a cult map in her memory"
+    }
+   ],
+   "questSeeds": [
+    "Clear the river fort so the town pays the sect for protection.",
+    "Find the lost Ashen Plum Sword Manual on the back peak.",
+    "Win the Drunken Crane's escort contract through Black Pine Ridge.",
+    "Hunt, or befriend, the beast of the Bamboo Sea.",
+    "Recruit three new disciples before the Gathering."
+   ],
+   "encounterPrinciples": [
+    "Fights are short and dangerous; enemies yield or flee when beaten.",
+    "Debt collectors humiliate in public; bandits ambush on roads; elders strike once and mean it."
+   ]
+  },
+  "hudWidgets": [
+   {
+    "id": "cultivation",
+    "type": "stat_block",
+    "label": "Cultivation",
+    "icon": "☯️",
+    "position": "hud_left",
+    "accent": "#34d399",
+    "config": {
+     "stats": [
+      {
+       "name": "Realm",
+       "value": "Qi Condensation"
+      },
+      {
+       "name": "Stage",
+       "value": 1
+      }
+     ],
+     "valueHints": {
+      "Realm": "Body Tempering | Qi Condensation | Foundation Establishment | Core Formation | Nascent Soul"
+     }
+    }
+   },
+   {
+    "id": "qi",
+    "type": "progress_bar",
+    "label": "Qi to next stage",
+    "icon": "🌀",
+    "position": "hud_left",
+    "accent": "#60a5fa",
+    "config": {
+     "startingValue": 10,
+     "value": 10,
+     "max": 100
+    }
+   },
+   {
+    "id": "contribution",
+    "type": "counter",
+    "label": "Contribution",
+    "icon": "🏮",
+    "position": "hud_right",
+    "accent": "#f59e0b",
+    "config": {
+     "count": 0
+    }
+   },
+   {
+    "id": "tournament",
+    "type": "list",
+    "label": "Rivals & Allies",
+    "icon": "⚔️",
+    "position": "hud_right",
+    "accent": "#f87171",
+    "config": {
+     "items": [
+      "Han Lu: hostile",
+      "Su Ling: friendly"
+     ]
+    }
+   }
+  ],
+  "introSequence": [
+   {
+    "effect": "fade_from_black",
+    "duration": 2.5
+   },
+   {
+    "effect": "vignette",
+    "duration": 3,
+    "intensity": 0.35
+   }
+  ],
+  "visualTheme": {
+   "palette": "earth",
+   "uiStyle": "glass",
+   "moodDefault": "epic"
+  }
+ }
+}
