@@ -402,6 +402,73 @@ const lootTablesFor = (mode) =>
       count: Array.isArray(count) ? count[mode] : count,
     })),
   }));
+// ── P3-12.5: treasure and technique database ──
+// Hidden in the catalogs: the game finds them through loot rolls, story finds (the keeper) and the
+// Game Master. Numbers follow the grade scale of the items above. A world's own content keeps them.
+const DB_TECHNIQUES = [
+  // [id, label, summary, minRealm, path, skill, power, kind, mechanics]
+  ["mist-veil-breathing", "Mist Veil Breathing Art", "A cultivation method of hermits: qi seeps in like mountain mist (cultivation x1.2).", 1, "any", "qi_control", 1, "inner", null],
+  ["moonlit-lotus-sutra", "Moonlit Lotus Sutra", "A cultivation method practised under moonlight: pure, cold qi (cultivation x1.45).", 2, "righteous", "qi_control", 2, "inner", null],
+  ["hundred-beasts-canon", "Hundred Beasts Devouring Canon", "A cultivation method that refines beast cores into qi (cultivation x1.45).", 3, "demonic", "qi_control", 2, "inner", null],
+  ["thunder-heart-scripture", "Thunder Heart Scripture", "A cultivation method that tempers meridians with lightning (cultivation x1.7).", 4, "elemental", "qi_control", 3, "inner", null],
+  ["sword-sea-classic", "Boundless Sword Sea Classic", "A cultivation method where every breath sharpens sword intent (cultivation x2).", 6, "sword", "qi_control", 3, "inner", null],
+  ["heaven-dao-canon", "Heavenly Dao Origin Canon", "A legendary cultivation method said to mirror heaven itself (cultivation x2.4).", 8, "any", "qi_control", 4, "inner", null],
+  ["falling-leaf-sword", "Falling Leaf Sword", "Light cuts that drift and land where the foe least expects.", 0, "any", "swordsmanship", 2, "martial", { kind: "attack", amount: { dice: "1d8" }, damageType: "slash" }],
+  ["crescent-moon-slash", "Crescent Moon Slash", "A wide arc of sword light.", 1, "sword", "swordsmanship", 3, "martial", { kind: "attack", amount: { dice: "2d6" }, damageType: "sword qi" }],
+  ["three-thousand-threads", "Three Thousand Threads Sword", "A storm of fine sword threads that bind and cut.", 3, "sword", "swordsmanship", 5, "inner", { kind: "attack", amount: { dice: "3d6" }, damageType: "sword qi" }],
+  ["star-falling-sword", "Star-Falling Sword", "One cut that drops like a falling star.", 5, "sword", "swordsmanship", 8, "martial", { kind: "attack", amount: { dice: "5d8" }, damageType: "sword qi" }],
+  ["cloud-ladder-step", "Cloud Ladder Step", "Step on air itself for a breath.", 1, "any", "movement_arts", 3, "martial", { kind: "buff", temporary: { flat: 4 } }],
+  ["phantom-flash", "Phantom Flash", "Leave an afterimage and strike from its side.", 2, "any", "movement_arts", 4, "martial", { kind: "buff", temporary: { flat: 6 } }],
+  ["shrinking-earth-step", "Shrinking Earth Step", "A hundred paces become one.", 4, "any", "movement_arts", 6, "inner", { kind: "buff", temporary: { dice: "2d6" } }],
+  ["void-step", "Void Walking Step", "Walk through the gaps in space.", 6, "any", "movement_arts", 9, "inner", { kind: "buff", temporary: { dice: "3d8" } }],
+  ["tiger-claw-fist", "Black Tiger Claw", "A raking claw strike that tears flesh.", 0, "any", "fist_and_palm", 2, "martial", { kind: "attack", amount: { dice: "1d8" }, damageType: "slash" }],
+  ["collapsing-mountain-palm", "Collapsing Mountain Palm", "A palm that brings the weight of a mountain.", 2, "any", "fist_and_palm", 4, "martial", { kind: "attack", amount: { dice: "2d8" }, damageType: "blunt" }],
+  ["dragon-elephant-fist", "Dragon Elephant Fist", "The strength of a dragon and an elephant in one blow.", 4, "asura", "fist_and_palm", 7, "martial", { kind: "attack", amount: { dice: "4d8" }, damageType: "blunt" }],
+  ["flying-needle", "Flying Needle Rain", "A spray of qi-guided needles.", 1, "any", "hidden_weapons", 3, "martial", { kind: "attack", amount: { dice: "2d6" }, damageType: "pierce" }],
+  ["shadow-concealment", "Shadow Concealment Art", "Fold your aura into the shadows.", 1, "demonic", "stealth", 3, "inner", { kind: "buff", temporary: { flat: 5 } }],
+  ["iron-skin", "Iron Skin Art", "Temper skin until blades skid off it.", 0, "any", "endurance", 2, "inner", { kind: "buff", temporary: { flat: 3 } }],
+  ["vajra-body", "Indestructible Vajra Body", "A golden body that shrugs off blows.", 4, "righteous", "endurance", 6, "inner", { kind: "buff", temporary: { dice: "2d8" } }],
+  ["spirit-sense", "Divine Sense Sweep", "Spread your sense across a valley.", 3, "any", "perception", 4, "inner", { kind: "buff", temporary: { flat: 5 } }],
+  ["green-wood-healing", "Green Wood Rejuvenation", "Wood qi knits wounds.", 2, "any", "medicine", 4, "inner", { kind: "heal", amount: { dice: "2d8" }, targets: "ally" }],
+  ["nine-turn-alchemy", "Nine Turns Pill Refinement", "An alchemy art that refines a pill nine times.", 3, "any", "alchemy", 5, "inner", { kind: "buff", temporary: { flat: 5 } }],
+  ["killing-array", "Ten Directions Killing Array", "A formation of hidden blades on every side.", 4, "any", "formations", 7, "inner", { kind: "attack", amount: { dice: "4d8" }, damageType: "formation" }],
+];
+const DB_ITEMS = [
+  // [id, label, summary, kind, tier, grade, stats, slots, bonus, price]
+  ["bamboo-sword", "Purple Bamboo Sword", "Light and swift; a beginner's favourite.", "weapon", "mortal", "mid", { attack: 3 }, { main_hand: 1 }, { skills: ["swordsmanship"], flat: 1 }, 40],
+  ["bronze-saber", "Bronze Ring Saber", "Rings jingle along the back of the blade.", "weapon", "mortal", "late", { attack: 4 }, { main_hand: 1 }, { skills: ["intimidation"], flat: 1 }, 60],
+  ["leather-vest", "Wolf Leather Vest", "Tough hide from a spirit wolf.", "armor", "mortal", "mid", { guard: 3 }, { body: 1 }, { skills: ["endurance"], flat: 1 }, 45],
+  ["copper-bracers", "Copper Bracers", "Turn a blade aside at the wrist.", "armor", "mortal", "early", { guard: 1 }, { accessory: 1 }, { skills: ["fist_and_palm"], flat: 1 }, 25],
+  ["luck-charm", "Red String Luck Charm", "A grandmother's knot for safe travels.", "accessory", "mortal", "early", {}, { accessory: 1 }, { skills: ["perception"], flat: 1 }, 20],
+  ["frost-edge", "Frost Edge Sword", "Cold qi frosts the blade at a touch.", "weapon", "spirit", "mid", { attack: 8 }, { main_hand: 1 }, { skills: ["swordsmanship"], flat: 2 }, 420],
+  ["serpent-whip", "Green Serpent Whip", "Coils like a living snake.", "weapon", "spirit", "early", { attack: 6 }, { main_hand: 1 }, { skills: ["hidden_weapons"], flat: 2 }, 300],
+  ["iron-scale-armor", "Black Iron Scale Armor", "Scales of spirit iron sewn on silk.", "armor", "spirit", "late", { guard: 8 }, { body: 1 }, { skills: ["endurance"], flat: 2 }, 520],
+  ["cloud-step-boots", "Cloud Step Boots", "Light enough to run on reeds.", "armor", "spirit", "mid", { guard: 3 }, { feet: 1 }, { skills: ["movement_arts"], flat: 3 }, 450],
+  ["spirit-ring", "Spirit Gathering Ring", "Draws a little qi to the wearer.", "accessory", "spirit", "mid", {}, { accessory: 1 }, { skills: ["qi_control"], flat: 2 }, 480],
+  ["storage-pouch", "Qiankun Storage Pouch", "Holds a room's worth of things in a palm.", "accessory", "spirit", "late", {}, { accessory: 1 }, { skills: ["lore"], flat: 1 }, 600],
+  ["thunder-spear", "Thunder Roar Spear", "Every thrust cracks like thunder.", "weapon", "earth", "mid", { attack: 15 }, { main_hand: 1 }, { skills: ["athletics"], flat: 3 }, 3800],
+  ["moon-sword", "Cold Moon Sword", "Forged under a lunar eclipse.", "weapon", "earth", "late", { attack: 16 }, { main_hand: 1 }, { skills: ["swordsmanship"], flat: 4 }, 4500],
+  ["phoenix-robe", "Vermilion Phoenix Robe", "Feathers of a fire bird woven into silk.", "armor", "earth", "late", { guard: 15 }, { body: 1 }, { skills: ["qi_control"], flat: 3 }, 4800],
+  ["soul-bell", "Soul Calming Bell", "Its toll clears the mind of illusions.", "accessory", "earth", "mid", {}, { accessory: 1 }, { skills: ["insight", "perception"], flat: 3 }, 4000],
+  ["dragon-bone-sword", "Dragon Bone Sword", "Carved from the spine of a true dragon.", "weapon", "immortal", "mid", { attack: 24 }, { main_hand: 1 }, { skills: ["swordsmanship"], flat: 5 }, 40000],
+  ["star-armor", "Star River Armor", "Starlight held in woven plates.", "armor", "immortal", "late", { guard: 24 }, { body: 1 }, { skills: ["endurance"], flat: 5 }, 45000],
+  ["void-ring", "Void Mustard Ring", "A world inside a mustard seed.", "accessory", "immortal", "early", {}, { accessory: 1 }, { skills: ["formations", "lore"], flat: 4 }, 35000],
+  ["heaven-sword", "Heaven Severing Sword", "Said to have cut a tribulation cloud in two.", "weapon", "heaven", "late", { attack: 38 }, { main_hand: 1 }, { skills: ["swordsmanship"], flat: 7 }, 300000],
+  ["chaos-pearl", "Primordial Chaos Pearl", "A pearl from before heaven and earth parted.", "accessory", "heaven", "mid", {}, { accessory: 1 }, { skills: ["qi_control", "insight"], flat: 6 }, 250000],
+];
+// Rare drops: each table gets the treasures of its grade.
+const DB_BAND_TIER = { mortal_loot: "mortal", foundation_loot: "spirit", core_loot: "earth", soul_loot: "immortal", immortal_loot: "heaven" };
+for (const band of LOOT_BANDS) {
+  const tier = DB_BAND_TIER[band.id];
+  for (const item of DB_ITEMS.filter((one) => one[4] === tier))
+    band.entries.push({ item: `armory/${item[0]}`, weight: [1, 1, 1], count: 1 });
+}
+const addDatabase = () => {
+  for (const t of DB_TECHNIQUES) if (!TECHNIQUES.some((one) => one[0] === t[0])) TECHNIQUES.push(t);
+  for (const i of DB_ITEMS) if (!ITEMS.some((one) => one[0] === i[0])) ITEMS.push(i);
+};
+addDatabase();
+
 const LOOT_TABLES = lootTablesFor(0);
 const HARD_LOOT_TABLES = lootTablesFor(1);
 const VERY_HARD_LOOT_TABLES = lootTablesFor(2);
@@ -453,6 +520,9 @@ if (process.env.DUMP_CONTENT) {
 }
 
 const techniques = buildTechniques();
+
+// A world's own lists keep the database too.
+addDatabase();
 
 const ruleset = {
   $comment: "Cultivation: a Voyage-style xianxia ruleset for Marinara Engine. Realms are the main level, items have five tiers with Early, Mid and Late grades, traits come from the guided builder, and checks land in Voyage-like bands.",
