@@ -12554,7 +12554,25 @@ function GameSurfaceComponent({
         !picked && /\b(attempt|try|force|begin|start)\w*\b[^.]{0,40}\bbreak ?through\b|\bbreak through to\b/i.test(message)
           ? ({ skill: "qi_control", skillLabel: "Qi Control", source: "Breakthrough" } as VoyageCheckPick)
           : null;
-      const guessed = picked ?? typedBreakthrough ?? voyageGuessCheck(message, skills);
+      let guessed = picked ?? typedBreakthrough ?? voyageGuessCheck(message, skills);
+      // Not at stage 9 with a full bar: no realm breakthrough to roll, the attempt is a meditation.
+      let notReadyLine = "";
+      if (guessed?.source === "Breakthrough") {
+        const btPlayer = partyMembers.find((member) => member.id.startsWith("persona:"));
+        const btSheet = rulesetSheetFor(btPlayer?.id ?? partyMembers[0]?.id);
+        if (btSheet?.status === "ok" && btSheet.envelope) {
+          const build = btSheet.envelope.build as { fields?: Record<string, unknown> };
+          const stage = Number(build.fields?.stage ?? 1) || 1;
+          const bar = readRulesetLive(definition, btSheet.envelope.build, btSheet.live, btSheet.items).tracks.find(
+            (t) => t.id === "breakthrough",
+          );
+          if (bar && (stage < 9 || bar.value < bar.max)) {
+            guessed = { skill: guessed.skill, skillLabel: guessed.skillLabel };
+            notReadyLine = `\n[Not ready for a realm breakthrough (stage ${stage} of 9, ${bar.value}/${bar.max} qi): this is a meditation, not a breakthrough. Narrate it so.]`;
+            toast.info(`Not ready to break through yet (stage ${stage}/9, ${bar.value}/${bar.max} qi): meditating instead.`);
+          }
+        }
+      }
       if (!guessed) {
         if (Object.keys(voyageCooldowns).length > 0) {
           setVoyageCooldowns(cooldowns);
@@ -12624,6 +12642,7 @@ function GameSurfaceComponent({
         const band = result.outcome ?? (result.success ? "Success" : "Failure");
         const bandText = definition.resolution.outcomes?.tiers.find((tier) => tier.label === band)?.text;
         outcomeLine = `\n\n[Check already rolled: ${check.source ? `${check.source} (${check.skillLabel})` : check.skillLabel} against ${difficulty}. Outcome: ${band}.${bandText ? ` ${bandText}` : ""}${breakthroughPrep} Narrate exactly this outcome; do not roll again.]`;
+        outcomeLine += notReadyLine;
         if (resting > 0)
           outcomeLine += `\n[${guessed.source} is still recovering (${resting} turn${resting === 1 ? "" : "s"}); the move was made with plain ${check.skillLabel}, without the technique.]`;
         // Story fights (Voyage resolves before it narrates): the band decides who lands a blow. A
@@ -12737,7 +12756,7 @@ function GameSurfaceComponent({
           }
           // Cultivation: meditation gathers qi by band, a won exchange in a fight a little, any good
           // check a trickle; the pace slows with realm and stage. A realm breakthrough resolves here.
-          const cultivating = /\b(meditat|cultivat|circulat|absorb|refin|breathing art|closed-door)/i.test(message);
+          const cultivating = /\b(meditat|cultivat|circulat|absorb|refin|breathing art|closed-door|break ?through)/i.test(message);
           const won = result.success && !/mixed/i.test(band);
           const base = cultivating
             ? /critical success/i.test(band) ? 22 : /great/i.test(band) ? 18 : won ? 14 : /mixed/i.test(band) ? 8 : 3
