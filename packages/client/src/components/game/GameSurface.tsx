@@ -314,8 +314,8 @@ import { GameInput } from "./GameInput";
 import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
-import { VOYAGE_FIGHT_WORDS, voyageFightTurn, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
-import { VoyageRulesetPanel, VOYAGE_TRAINING_WORDS, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageGuessCheck, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
+import { VOYAGE_FIGHT_WORDS, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
+import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageGuessCheck, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
 import { GameProgressClocks } from "./GameProgressClocks";
@@ -12510,7 +12510,22 @@ function GameSurfaceComponent({
           : null;
       const training = picked?.train ? picked : typedTraining ? { ...typedTraining, train: true } : null;
       if (training && definition && activeChatId) {
+        // A skill rests between sessions (Voyage's trainingCooldown): the turns tick on every send,
+        // and a skill trained too soon gets the story but no practice.
+        const trainKey = `train:${training.skill}`;
+        const restingTurns = voyageCooldowns[trainKey] ?? 0;
+        const ticked: Record<string, number> = {};
+        for (const [name, turns] of Object.entries(voyageCooldowns)) if (turns > 1) ticked[name] = turns - 1;
+        if (restingTurns === 0) ticked[trainKey] = VOYAGE_TRAIN_REST;
+        setVoyageCooldowns(ticked);
+        void api.patch(`/chats/${activeChatId}/metadata`, { voyageCooldowns: ticked }).catch(() => undefined);
         const sent = await handleSendGameTurn(message, attachments, options);
+        if (restingTurns > 0) {
+          toast.error(
+            `${training.skillLabel} was trained just now: rest ${restingTurns} more turn${restingTurns === 1 ? "" : "s"} before it pays again.`,
+          );
+          return sent;
+        }
         // The sheet as it stands after the Game Master's turn, not as it was before the send.
         const player = partyMembers.find((member) => member.id.startsWith("persona:"));
         const sheet = (rulesetSheetForRef.current ?? rulesetSheetFor)(player?.id ?? partyMembers[0]?.id);
@@ -12610,6 +12625,27 @@ function GameSurfaceComponent({
           });
           nextFoe = turn.foe;
           fightQi = turn.qiReward;
+          if (turn.defeated) {
+            // The foe's drops, rolled by the game from the ruleset's table for its realm band and put
+            // in the bag before the Game Master writes, so the narration names what is really there.
+            const fields = (fightSheet?.status === "ok" ? fightSheet.envelope?.build : undefined) as
+              | { fields?: Record<string, unknown> }
+              | undefined;
+            const table = voyageFoeLootTable(voyageRealmIndex(definition, fields?.fields?.realm), foe.tier);
+            const looted = await sendInventory((chatId) =>
+              api.post<{ loot: Array<{ name: string; quantity: number }>; inventory: GameInventoryStack[] }>("/game/inventory/loot", {
+                chatId,
+                fight: `story:${foe.id}`,
+                defeated: 1,
+                tables: [table],
+              }),
+            ).catch(() => undefined);
+            const drops = (looted?.loot ?? []).filter((drop) => drop.quantity > 0);
+            outcomeLine += drops.length
+              ? `\n[Loot from ${foe.name}, already in the bag: ${drops.map((drop) => `${drop.quantity} x ${drop.name}`).join(", ")}. Narrate finding exactly these; add nothing else.]`
+              : `\n[${foe.name} carried nothing of value. Do not invent loot.]`;
+            if (drops.length) toast.success(`Loot: ${drops.map((drop) => `${drop.quantity}× ${drop.name}`).join(", ")}`);
+          }
           if (turn.lines.length > 0) outcomeLine += `\n[${turn.lines.join(" ")} Do not change these numbers.]`;
           if (turn.playerDamage > 0) voyagePendingHarm = { amount: turn.playerDamage, foe: foe.name };
         } else if (voyageFoe) {
@@ -12716,6 +12752,7 @@ function GameSurfaceComponent({
       chatMeta.gameSetupConfig,
       voyageFoe,
       voyageFightMode,
+      sendInventory,
     ],
   );
 

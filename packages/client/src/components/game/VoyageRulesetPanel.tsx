@@ -934,6 +934,14 @@ export function voyageBreakthroughStep(
 }
 
 export const VOYAGE_TRAIN_COST = 8;
+/** Turns a skill rests between training sessions that pay (Voyage's trainingCooldown). */
+export const VOYAGE_TRAIN_REST = 3;
+
+/** Where a realm stands on the ruleset's realm field (0 = the first). */
+export function voyageRealmIndex(definition: RulesetDefinition, realm: unknown): number {
+  const field = definition.sheet.fields?.find((f) => f.id === "realm") as { values?: string[] } | undefined;
+  return Math.max(0, (field?.values ?? []).indexOf(String(realm ?? "")));
+}
 
 /** What a session of one skill also works, and how much of it: sword drills tire and toughen the
  *  body, sneaking teaches footwork, brewing pills teaches medicine. */
@@ -1079,6 +1087,11 @@ function SkillsTab({ ctx }: { ctx: PanelContext }) {
   // Training is paid once the message is sent and the Game Master answers it (GameSurface), so a
   // click alone gives nothing and cannot be repeated for free.
   const train = (skillId: string, label: string) => {
+    const rest = ctx.cooldowns?.[`train:${skillId}`] ?? 0;
+    if (rest > 0) {
+      toast.error(`${label} needs ${rest} more turn${rest === 1 ? "" : "s"} before it can be trained again.`);
+      return;
+    }
     if (stamina && stamina.value < VOYAGE_TRAIN_COST) {
       toast.error(`Not enough Stamina to train (${VOYAGE_TRAIN_COST} needed).`);
       return;

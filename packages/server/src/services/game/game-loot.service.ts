@@ -213,6 +213,8 @@ export async function lootGameFight(
   defeated: number,
   roll: (sides: number) => number = rollDieSecurely,
   random: () => number = Math.random,
+  /** Fork voyage-ui: ruleset loot tables to roll (a story fight's foe), unknown ids dropping nothing. */
+  tables: readonly string[] = [],
 ): Promise<{ loot: GameLootDrop[]; inventory: GameInventoryStack[]; playerStats?: unknown } | null> {
   const chat = await createChatsStorage(db).getById(chatId);
   if (!chat) return null;
@@ -220,7 +222,7 @@ export async function lootGameFight(
   const plan = await planGameVictoryLoot(
     db,
     chatId,
-    { tables: [], defeated, difficulty: normalizeGameDifficulty(setup?.difficulty) },
+    { tables, defeated, difficulty: normalizeGameDifficulty(setup?.difficulty) },
     roll,
     random,
   );

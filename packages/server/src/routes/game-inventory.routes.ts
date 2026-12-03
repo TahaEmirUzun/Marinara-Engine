@@ -64,6 +64,8 @@ const lootRequestSchema = z
     chatId: z.string().min(1).max(200),
     fight: z.string().min(1).max(200),
     defeated: z.number().int().min(1).max(20),
+    /** Fork voyage-ui: the ruleset loot tables a story fight's foe drops from. */
+    tables: z.array(z.string().min(1).max(100)).max(4).optional(),
   })
   .strict();
 const itemUseRequestSchema = z
@@ -176,7 +178,7 @@ export async function gameInventoryRoutes(app: FastifyInstance) {
   app.post("/loot", async (req, reply) => {
     const input = parseBody(lootRequestSchema, req.body, reply, "Invalid loot");
     if (!input) return reply;
-    const looted = await lootGameFight(app.db, input.chatId, input.fight, input.defeated);
+    const looted = await lootGameFight(app.db, input.chatId, input.fight, input.defeated, undefined, undefined, input.tables);
     if (!looted) return notFound(reply, "Chat not found");
     return looted;
   });

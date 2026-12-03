@@ -8,6 +8,8 @@
 export type VoyageFoeTier = "trivial" | "weak" | "average" | "strong" | "elite" | "boss" | "mythic";
 
 export interface VoyageFoe {
+  /** Known by this once its loot drops, so a win reported twice drops once. */
+  id: string;
   name: string;
   tier: VoyageFoeTier;
   hp: number;
@@ -69,7 +71,15 @@ export function voyageNewFoe(
     3,
     Math.round(playerMaxHealth * TIERS[tier].health * (HEALTH_BY_DIFFICULTY[gameDifficulty] ?? 1)),
   );
-  return { name: voyageFoeName(scene), tier, hp: maxHp, maxHp, strongRest: 0, idle: 0 };
+  return {
+    id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
+    name: voyageFoeName(scene),
+    tier,
+    hp: maxHp,
+    maxHp,
+    strongRest: 0,
+    idle: 0,
+  };
 }
 
 export interface VoyageFightTurn {
@@ -128,4 +138,14 @@ export function voyageFightTurn(input: {
     return { foe: null, playerDamage: 0, qiReward: TIERS[foe.tier].qi, defeated: true, lines };
   }
   return { foe, playerDamage, qiReward: 0, defeated: false, lines };
+}
+
+/** The ruleset loot table a beaten foe drops from: the player's realm band (Mortal and Body Tempering,
+ *  Qi Condensation and Foundation, Core and Nascent Soul, Soul Transformation and Void Refinement,
+ *  Immortal Ascension), one band lower for trivial or weak foes and higher for a boss or mythic one. */
+const LOOT_BANDS = ["mortal_loot", "foundation_loot", "core_loot", "soul_loot", "immortal_loot"];
+export function voyageFoeLootTable(realmIndex: number, tier: VoyageFoeTier): string {
+  const shift = tier === "trivial" || tier === "weak" ? -1 : tier === "boss" ? 1 : tier === "mythic" ? 2 : 0;
+  const band = Math.max(0, Math.min(LOOT_BANDS.length - 1, Math.floor(Math.max(0, realmIndex) / 2) + shift));
+  return LOOT_BANDS[band]!;
 }
