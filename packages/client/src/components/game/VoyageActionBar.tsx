@@ -73,8 +73,11 @@ export function VoyageActionBar({
       type="button"
       onClick={() => setMenu((current) => (current === id ? null : id))}
       className={cn(
-        "flex items-center gap-1.5 rounded-full px-3 py-1 text-xs transition-colors",
-        menu === id ? "bg-white text-black" : "text-white/75 hover:bg-white/10 hover:text-white",
+        // The same look as the narration's Logs / Combat buttons.
+        "mari-chat-style-control flex min-h-7 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition-colors",
+        menu === id
+          ? "border-white/40 bg-white text-black"
+          : "border-white/10 bg-white/5 text-white/75 hover:bg-white/10 hover:text-white",
       )}
       aria-expanded={menu === id}
     >

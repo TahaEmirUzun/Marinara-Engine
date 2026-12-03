@@ -4186,6 +4186,13 @@ export function GameNarration({
 
   const NARRATION_ACTION_BTN =
     "mari-chat-style-control mari-game-action flex items-center gap-1.5 rounded-lg bg-[var(--muted)]/30 px-3 py-1.5 text-xs text-[var(--foreground)]/70 transition-colors hover:bg-[var(--muted)]/50 hover:text-[var(--foreground)] dark:bg-white/10 dark:text-white/70 dark:hover:bg-white/20 dark:hover:text-white";
+  const [voyageToolsHidden, setVoyageToolsHidden] = useState(() => {
+    try {
+      return localStorage.getItem("voyage-tools-hidden") === "1";
+    } catch {
+      return false;
+    }
+  });
   const NARRATION_META_BTN =
     "mari-chat-style-control mari-game-meta flex min-h-7 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--muted)]/20 px-2.5 py-1 text-xs text-[var(--foreground)]/75 transition-colors hover:bg-[var(--muted)]/40 dark:border-white/10 dark:bg-white/5 dark:text-white/75 dark:hover:bg-white/10";
   const NARRATION_COUNT_BADGE =
@@ -4425,25 +4432,28 @@ export function GameNarration({
   // preference; `aria-expanded` reports the region that is actually rendered, which
   // differ whenever the input forces the box open. Declared after `effectiveCollapsed`
   // because it reads it.
+  // Fork voyage-ui: the arrow shows or hides the Voyage quick bar (Abilities, Skills, Items) and the
+  // Check row under it, rather than the narration box.
   const collapseMetaButton = (
     <button
       type="button"
       ref={collapseToggleRef}
-      onClick={handleToggleNarrationCollapsed}
+      onClick={() => {
+        const next = !voyageToolsHidden;
+        setVoyageToolsHidden(next);
+        try {
+          localStorage.setItem("voyage-tools-hidden", next ? "1" : "0");
+        } catch {
+          /* storage unavailable */
+        }
+        window.dispatchEvent(new CustomEvent("voyage-tools-toggle", { detail: next }));
+      }}
       className={NARRATION_META_BTN}
-      aria-expanded={!effectiveCollapsed}
-      title={
-        collapsePreferred
-          ? localizeUi("ui.game.gamenarration.expandNarration")
-          : localizeUi("ui.game.gamenarration.collapseNarration")
-      }
-      aria-label={
-        collapsePreferred
-          ? localizeUi("ui.game.gamenarration.expandNarration")
-          : localizeUi("ui.game.gamenarration.collapseNarration")
-      }
+      aria-expanded={!voyageToolsHidden}
+      title={voyageToolsHidden ? "Show the quick bar" : "Hide the quick bar"}
+      aria-label={voyageToolsHidden ? "Show the quick bar" : "Hide the quick bar"}
     >
-      {collapsePreferred ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+      {voyageToolsHidden ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
     </button>
   );
   const navControls =

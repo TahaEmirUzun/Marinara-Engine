@@ -12351,6 +12351,18 @@ function GameSurfaceComponent({
       });
     return { abilities, skills, items };
   }, [voyagePlayerCard, voyagePlayerRuleset, inventoryItems, chatMeta.voyageTechMastery]);
+  const [voyageToolsHidden, setVoyageToolsHidden] = useState(() => {
+    try {
+      return localStorage.getItem("voyage-tools-hidden") === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    const onToggle = (event: Event) => setVoyageToolsHidden((event as CustomEvent<boolean>).detail === true);
+    window.addEventListener("voyage-tools-toggle", onToggle);
+    return () => window.removeEventListener("voyage-tools-toggle", onToggle);
+  }, []);
   const voyageActionBar = (
     <VoyageActionBar
       objective={voyageObjective?.objective ?? null}
@@ -16330,8 +16342,8 @@ function GameSurfaceComponent({
                         inputSlot={
                           activeExperienceChrome?.providesPlayerInput ? undefined : (
                             <>
-                              {voyageLayout && voyageActionBar}
-                              {gameRuleset.status === "ok" && (
+                              {voyageLayout && !voyageToolsHidden && voyageActionBar}
+                              {gameRuleset.status === "ok" && !voyageToolsHidden && (
                                 <div className="mb-1.5 flex flex-wrap items-center gap-1.5 px-1 text-[0.72rem] text-white/70">
                                   <span className="text-white/45">Check</span>
                                   <select
@@ -16512,8 +16524,8 @@ function GameSurfaceComponent({
                         inputSlot={
                           activeExperienceChrome?.providesPlayerInput ? undefined : (
                             <>
-                              {voyageLayout && voyageActionBar}
-                              {gameRuleset.status === "ok" && (
+                              {voyageLayout && !voyageToolsHidden && voyageActionBar}
+                              {gameRuleset.status === "ok" && !voyageToolsHidden && (
                                 <div className="mb-1.5 flex flex-wrap items-center gap-1.5 px-1 text-[0.72rem] text-white/70">
                                   <span className="text-white/45">Check</span>
                                   <select
