@@ -479,7 +479,7 @@ function outcomeBandFor(rawAttackD20: number, margin: number): string {
   if (rawAttackD20 === 20 || margin >= 10) return "Critical Success";
   if (margin >= 5) return "Great Success";
   if (margin >= 0) return "Success";
-  if (margin >= -4) return "Mixed";
+  if (margin >= -2) return "Mixed";
   if (margin >= -9) return "Failure";
   return "Critical Failure";
 }

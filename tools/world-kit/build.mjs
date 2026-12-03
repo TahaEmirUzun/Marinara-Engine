@@ -486,7 +486,7 @@ const ruleset = {
         { id: "critical_success", label: "Critical Success", atLeast: 10, success: true, critical: true, text: "Everything goes right and more. Add an extra benefit or a decisive blow." },
         { id: "great_success", label: "Great Success", atLeast: 5, success: true, text: "Clean, impressive success with a small bonus." },
         { id: "success", label: "Success", atLeast: 0, success: true, text: "The character does what they set out to do." },
-        { id: "mixed", label: "Mixed", atLeast: -4, success: true, text: "It works, but at a cost: an injury, lost time, a new enemy or a weaker effect." },
+        { id: "mixed", label: "Mixed", atLeast: -2, success: true, text: "It works, but at a cost: an injury, lost time, a new enemy or a weaker effect." },
         { id: "failure", label: "Failure", atLeast: -9, text: "It does not work and the situation gets worse." },
         { id: "critical_failure", label: "Critical Failure", critical: true, text: "A disaster: qi backlash, a broken item, or a dangerous turn." },
       ],
