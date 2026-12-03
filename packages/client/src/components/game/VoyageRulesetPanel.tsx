@@ -85,7 +85,7 @@ export interface VoyageCheckPick {
 
 /** Turns a rest waits before it recovers again: a short meditation every other turn, days of
  *  seclusion far less often (Voyage's rests take story time; Tale of Immortal's recovery is slow). */
-export const VOYAGE_REST_TURNS: Record<string, number> = { meditate: 2, seclusion: 6 };
+export const VOYAGE_REST_TURNS: Record<string, number> = { meditate: 1, seclusion: 5 };
 
 /** What the player writes for a rest, and the rest it is. */
 export function voyageTypedRest(text: string): string | null {

@@ -12827,7 +12827,7 @@ function GameSurfaceComponent({
         const sheet = (rulesetSheetForRef.current ?? rulesetSheetFor)(player?.id ?? partyMembers[0]?.id);
         const restLabel = definition.rests?.find((r) => r.id === restNow)?.label ?? "Rest";
         const note = sheet?.status === "ok" && sheet.onRest ? await sheet.onRest(restNow) : null;
-        if (note) toast.success(`${restLabel}: ${note}`);
+        if (note) toast.success(note.startsWith(restLabel) ? note : `${restLabel}: ${note}`);
       }
       return sent;
     },
