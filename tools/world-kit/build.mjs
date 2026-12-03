@@ -432,6 +432,21 @@ const DB_TECHNIQUES = [
   ["green-wood-healing", "Green Wood Rejuvenation", "Wood qi knits wounds.", 2, "any", "medicine", 4, "inner", { kind: "heal", amount: { dice: "2d8" }, targets: "ally" }],
   ["nine-turn-alchemy", "Nine Turns Pill Refinement", "An alchemy art that refines a pill nine times.", 3, "any", "alchemy", 5, "inner", { kind: "buff", temporary: { flat: 5 } }],
   ["killing-array", "Ten Directions Killing Array", "A formation of hidden blades on every side.", 4, "any", "formations", 7, "inner", { kind: "attack", amount: { dice: "4d8" }, damageType: "formation" }],
+  // Path sets: each path gets an art for every stage of the climb.
+  ["upright-sword-heart", "Upright Heart Sword", "A righteous sword that strikes only the guilty, and strikes true.", 2, "righteous", "swordsmanship", 4, "martial", { kind: "attack", amount: { dice: "2d8" }, damageType: "sword qi" }],
+  ["buddha-palm", "Thousand Hands Buddha Palm", "A storm of golden palms.", 5, "righteous", "fist_and_palm", 8, "inner", { kind: "attack", amount: { dice: "5d8" }, damageType: "holy" }],
+  ["purifying-light", "Purifying Lotus Light", "Light that burns away poison and demonic qi.", 3, "righteous", "medicine", 5, "inner", { kind: "heal", amount: { dice: "3d8" }, targets: "ally" }],
+  ["soul-devouring-claw", "Soul Devouring Claw", "Tears at the soul as well as the flesh.", 2, "demonic", "fist_and_palm", 4, "martial", { kind: "attack", amount: { dice: "2d8" }, damageType: "soul" }],
+  ["blood-shadow-escape", "Blood Shadow Escape", "Burn blood essence to vanish in a red mist.", 3, "demonic", "movement_arts", 5, "inner", { kind: "buff", temporary: { dice: "2d6" } }],
+  ["myriad-ghost-banner", "Myriad Ghost Banner Art", "Unleash the ghosts sealed in a banner.", 5, "demonic", "formations", 8, "inner", { kind: "attack", amount: { dice: "5d8" }, damageType: "soul" }],
+  ["war-god-stomp", "War God Stomp", "A stomp that cracks the ground and staggers all around.", 2, "asura", "athletics", 4, "martial", { kind: "attack", amount: { dice: "2d8" }, damageType: "blunt" }],
+  ["asura-blood-rage", "Asura Blood Rage", "Pain becomes power.", 3, "asura", "endurance", 5, "inner", { kind: "buff", temporary: { dice: "2d8" } }],
+  ["heaven-shaking-fist", "Heaven Shaking Fist", "A fist that answers heaven's thunder with its own.", 6, "asura", "fist_and_palm", 9, "martial", { kind: "attack", amount: { dice: "6d8" }, damageType: "blunt" }],
+  ["five-element-wheel", "Five Elements Wheel", "A wheel of five elements that grinds a foe down.", 2, "elemental", "qi_control", 4, "inner", { kind: "attack", amount: { dice: "2d8" }, damageType: "elemental" }],
+  ["frost-domain", "Frozen Thousand Li", "A field of frost that slows all within.", 4, "elemental", "qi_control", 6, "inner", { kind: "attack", amount: { dice: "3d8" }, damageType: "ice" }],
+  ["nine-heavens-thunder", "Nine Heavens Thunder Calling", "Call lightning down from a clear sky.", 6, "elemental", "qi_control", 9, "inner", { kind: "attack", amount: { dice: "6d8" }, damageType: "lightning" }],
+  ["sword-intent-domain", "Sword Intent Domain", "Within it, every breath carries a blade.", 5, "sword", "swordsmanship", 8, "inner", { kind: "buff", temporary: { dice: "3d6" } }],
+  ["one-sword-heaven", "One Sword Severs Heaven", "The last sword: everything in one cut.", 7, "sword", "swordsmanship", 11, "inner", { kind: "attack", amount: { dice: "7d8" }, damageType: "sword qi" }],
 ];
 const DB_ITEMS = [
   // [id, label, summary, kind, tier, grade, stats, slots, bonus, price]
@@ -455,6 +470,25 @@ const DB_ITEMS = [
   ["void-ring", "Void Mustard Ring", "A world inside a mustard seed.", "accessory", "immortal", "early", {}, { accessory: 1 }, { skills: ["formations", "lore"], flat: 4 }, 35000],
   ["heaven-sword", "Heaven Severing Sword", "Said to have cut a tribulation cloud in two.", "weapon", "heaven", "late", { attack: 38 }, { main_hand: 1 }, { skills: ["swordsmanship"], flat: 7 }, 300000],
   ["chaos-pearl", "Primordial Chaos Pearl", "A pearl from before heaven and earth parted.", "accessory", "heaven", "mid", {}, { accessory: 1 }, { skills: ["qi_control", "insight"], flat: 6 }, 250000],
+  ["straw-hat", "Wanderer's Straw Hat", "Keeps off rain and curious eyes.", "armor", "mortal", "early", { guard: 1 }, { head: 1 }, { skills: ["stealth"], flat: 1 }, 15],
+  ["wooden-shield", "Ironwood Buckler", "A small shield of ironwood.", "armor", "mortal", "mid", { guard: 2 }, { off_hand: 1 }, { skills: ["endurance"], flat: 1 }, 35],
+  ["throwing-knives", "Willow Leaf Knives", "A belt of thin throwing knives.", "weapon", "mortal", "mid", { attack: 3 }, { off_hand: 1 }, { skills: ["hidden_weapons"], flat: 1 }, 40],
+  ["jade-hairpin", "Jade Hairpin", "A plain hairpin that hides a needle.", "accessory", "mortal", "late", {}, { accessory: 1 }, { skills: ["hidden_weapons"], flat: 2 }, 55],
+  ["white-jade-crown", "White Jade Crown", "Clears the mind while cultivating.", "armor", "spirit", "mid", { guard: 2 }, { head: 1 }, { skills: ["qi_control"], flat: 2 }, 380],
+  ["turtle-shell-shield", "Black Tortoise Shield", "Shell of a spirit tortoise.", "armor", "spirit", "late", { guard: 7 }, { off_hand: 1 }, { skills: ["endurance"], flat: 2 }, 500],
+  ["alchemy-cauldron", "Small Purple Cauldron", "A portable alchemy cauldron.", "accessory", "spirit", "early", {}, { accessory: 1 }, { skills: ["alchemy"], flat: 3 }, 350],
+  ["array-flags", "Five Direction Array Flags", "Plant them to raise a formation.", "accessory", "spirit", "mid", {}, { accessory: 1 }, { skills: ["formations"], flat: 3 }, 420],
+  ["beast-bag", "Spirit Beast Bag", "A pouch that houses a tamed spirit beast.", "accessory", "spirit", "late", {}, { accessory: 1 }, { skills: ["perception"], flat: 3 }, 550],
+  ["righteous-sword", "Haoran Righteous Sword", "Glows brighter near demonic qi. Righteous path.", "weapon", "earth", "mid", { attack: 14 }, { main_hand: 1 }, { skills: ["swordsmanship", "persuasion"], flat: 3 }, 4000],
+  ["demon-mask", "Thousand Faces Demon Mask", "A face no one remembers. Demonic path.", "armor", "earth", "mid", { guard: 6 }, { head: 1 }, { skills: ["deception", "stealth"], flat: 4 }, 4200],
+  ["asura-gauntlets", "Asura War Gauntlets", "Spiked gauntlets that drink the wearer's rage. Asura path.", "weapon", "earth", "late", { attack: 16 }, { main_hand: 1 }, { skills: ["fist_and_palm"], flat: 4 }, 4600],
+  ["elemental-fan", "Five Elements Feather Fan", "Each wave calls a different element. Elemental path.", "weapon", "earth", "mid", { attack: 13 }, { main_hand: 1 }, { skills: ["qi_control"], flat: 4 }, 4300],
+  ["sword-box", "Nine Swords Box", "A box of nine flying swords. Sword path.", "accessory", "earth", "late", {}, { accessory: 1 }, { skills: ["swordsmanship"], flat: 4 }, 5000],
+  ["heaven-eye-crown", "Heaven Eye Crown", "Sees through illusions and formations.", "armor", "immortal", "mid", { guard: 10 }, { head: 1 }, { skills: ["perception", "insight"], flat: 5 }, 38000],
+  ["golden-crow-shield", "Golden Crow Sun Shield", "Burns any hand that strikes it.", "armor", "immortal", "late", { guard: 22 }, { off_hand: 1 }, { skills: ["endurance"], flat: 5 }, 42000],
+  ["phoenix-boots", "Phoenix Wing Boots", "Leave trails of fire in the sky.", "armor", "immortal", "mid", { guard: 8 }, { feet: 1 }, { skills: ["movement_arts"], flat: 6 }, 40000],
+  ["dao-mirror", "Dao Reflecting Mirror", "Shows the truth of any technique it sees.", "accessory", "heaven", "late", {}, { accessory: 1 }, { skills: ["insight", "lore"], flat: 8 }, 280000],
+  ["immortal-robe", "Robe of Nine Heavens", "Woven from clouds above the ninth heaven.", "armor", "heaven", "mid", { guard: 45 }, { body: 1 }, { skills: ["qi_control"], flat: 7 }, 260000],
 ];
 // Rare drops: each table gets the treasures of its grade.
 const DB_BAND_TIER = { mortal_loot: "mortal", foundation_loot: "spirit", core_loot: "earth", soul_loot: "immortal", immortal_loot: "heaven" };
