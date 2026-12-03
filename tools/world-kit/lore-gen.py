@@ -1,5 +1,5 @@
 import json
-D=json.load(open('/tmp/ergo/rs17.json'))
+D=json.load(open('/tmp/ergo/rs18.json'))
 cat=lambda i: next(c for c in D['catalogs'] if c['id']==i)
 def E(name, keys, content, constant=False, order=100):
     return {"name":name,"keys":keys,"content":content.strip(),"constant":constant,"order":order,"position":0 if constant else 2,"depth":3,"sticky":None if constant else 2}

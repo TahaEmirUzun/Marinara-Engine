@@ -361,9 +361,9 @@ const STYLE_OF = {
 };
 const STYLE_MOD = {
   balanced: { power: 0, might: 1, cost: 1, rest: 0 },
-  precise: { power: 2, might: 0.6, cost: 0.85, rest: 0 },
+  precise: { power: 2, might: 0.75, cost: 0.85, rest: 0 },
   heavy: { power: -1, might: 1.7, cost: 1.4, rest: 1 },
-  swift: { power: 0, might: 0.65, cost: 0.5, rest: -9 },
+  swift: { power: 0, might: 0.7, cost: 0.5, rest: -9 },
   sweeping: { power: 1, might: 0.85, cost: 1.35, rest: 1 },
   guard: { power: 1, might: 0, cost: 0.8, rest: 0 },
   heal: { power: 0, might: 1, cost: 1.1, rest: 0 },
@@ -390,7 +390,7 @@ function balanceTechnique(id, realm, skill, kind, mech) {
   const style = techniqueStyle(id, skill, mech);
   const mod = STYLE_MOD[style];
   const power = style === "method" ? t + 1 : Math.max(0, TIER_POWER[t] + mod.power + (style === "precise" && t >= 2 ? 1 : 0));
-  const might = Math.round((TIER_MIGHT[t] + late * 2) * mod.might);
+  const might = Math.round((TIER_MIGHT[t] + late * Math.max(1, Math.round(TIER_MIGHT[t] * 0.25))) * mod.might);
   const cost = Math.max(2, Math.round((TIER_COST[t] + late * 4) * mod.cost));
   const qiShare = kind === "inner" || style === "method" ? 0.75 : 0.3;
   const qi = Math.max(1, Math.round(cost * qiShare));
