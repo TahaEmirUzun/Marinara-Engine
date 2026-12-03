@@ -190,6 +190,11 @@ export function voyageFightTurn(input: {
   /** The damage type of the player's strike, and what the player resists. */
   damageType?: string;
   playerResists?: string[];
+  /** P4-5: the weapon's soul: a damage multiplier, resistance ignored, the foe's heavy blow held back, a shield. */
+  bonusMult?: number;
+  ignoreResist?: boolean;
+  stagger?: number;
+  shield?: boolean;
 }): VoyageFightTurn {
   const { band, techniquePower, playerMax, harmMult } = input;
   const type = input.damageType ?? "blunt";
@@ -206,11 +211,19 @@ export function voyageFightTurn(input: {
           : 0;
   let foeDamage = 0;
   if (hitShare > 0) {
-    const typeMult = foe.immune?.includes(type) ? 0 : foe.weak?.includes(type) ? 1.5 : foe.resist?.includes(type) ? 0.5 : 1;
+    const rawMult = foe.immune?.includes(type) ? 0 : foe.weak?.includes(type) ? 1.5 : foe.resist?.includes(type) ? 0.5 : 1;
+    const typeMult = input.ignoreResist && rawMult > 0 && rawMult < 1 ? 1 : rawMult;
     const note = typeMult === 0 ? `, ${type}: no effect` : typeMult > 1 ? `, ${type}: a weakness` : typeMult < 1 ? `, ${type}: resisted` : "";
-    foeDamage = typeMult === 0 ? 0 : Math.max(1, Math.round(playerMax * hitShare * (1 + 0.1 * Math.max(0, techniquePower)) * typeMult));
+    foeDamage =
+      typeMult === 0
+        ? 0
+        : Math.max(1, Math.round(playerMax * hitShare * (1 + 0.1 * Math.max(0, techniquePower)) * typeMult * (input.bonusMult ?? 1)));
     foe.hp = Math.max(0, foe.hp - foeDamage);
     lines.push(`${foe.name} (${foe.tier}) takes ${foeDamage} ${type} damage${note}: ${foe.hp}/${foe.maxHp} health left.`);
+    if ((input.stagger ?? 0) > 0 && foe.hp > 0) {
+      foe.strongRest = Math.max(foe.strongRest, input.stagger!);
+      lines.push(`${foe.name} is held back: no heavy blow for ${input.stagger} turn${input.stagger === 1 ? "" : "s"}.`);
+    }
   }
   let harm = /critical failure/i.test(band) ? 0.25 : /^failure$/i.test(band) ? 0.15 : /mixed/i.test(band) ? 0.08 : 0;
   const heavy = harm > 0.08;
@@ -224,7 +237,8 @@ export function voyageFightTurn(input: {
   }
   const resisted = !!foe.attackType && !!input.playerResists?.includes(foe.attackType);
   const playerDamage =
-    foe.hp > 0 && harm > 0 ? Math.max(1, Math.round(playerMax * harm * harmMult * (resisted ? 0.6 : 1))) : 0;
+    foe.hp > 0 && harm > 0 ? Math.max(1, Math.round(playerMax * harm * harmMult * (resisted ? 0.6 : 1) * (input.shield ? 0.5 : 1))) : 0;
+  if (input.shield && playerDamage > 0) lines.push(`The shield takes half of the blow.`);
   if (resisted && playerDamage > 0) lines.push(`The player resists ${foe.attackType} harm: the blow is softened.`);
   if (foe.hp <= 0) {
     lines.push(`${foe.name} is defeated. Narrate the victory; the fight is over.`);

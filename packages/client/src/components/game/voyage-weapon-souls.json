@@ -1,0 +1,134 @@
+{
+  "_about": "Fork voyage-ui (P4-5): what sets weapons of one grade apart. element: the damage a plain strike deals. env: scene words that wake the weapon (mult on damage, an effect, a line for the GM). synergy: technique damage types or styles it answers (mult). art: its weapon art (an active skill that rests long). growth: a hidden vein that can awaken it to a higher grade.",
+  "iron-sword": {
+    "element": "slash",
+    "env": { "tag": "duel", "words": "duel|spar|arena|one on one|single combat", "mult": 1.15, "text": "In a fair duel the plain blade never surprises its owner: +15% damage." },
+    "synergy": { "styles": ["balanced"], "mult": 1.15, "text": "Balanced sword forms flow through plain steel: +15% damage." },
+    "art": { "name": "Steady Iron Cut", "skill": "swordsmanship", "power": 3, "might": 4, "rest": 4, "damageType": "slash", "text": "A cut drilled ten thousand times: one rung easier." },
+    "growth": { "to": "spirit", "text": "Reforged with spirit iron and a beast core, it can become a spirit blade." }
+  },
+  "wooden-staff": {
+    "element": "blunt",
+    "env": { "tag": "forest", "words": "forest|woods|bamboo|grove|trees", "mult": 1.2, "effect": "stagger", "text": "Among trees the staff's reach and sweep stagger foes: +20% damage, the foe's heavy blow is delayed." },
+    "synergy": { "styles": ["guard"], "mult": 1.15, "text": "Guard arts and the staff move as one: +15% damage." },
+    "art": { "name": "Sweeping Mountain Staff", "skill": "athletics", "power": 2, "might": 3, "rest": 4, "damageType": "blunt", "effect": "stagger", "text": "A low sweep that throws the foe off balance." }
+  },
+  "hunting-bow": {
+    "element": "pierce",
+    "env": { "tag": "open", "words": "plain|field|cliff|valley|open ground|ridge|from afar|distance", "mult": 1.25, "text": "With room to shoot, every arrow lands first: +25% damage." },
+    "synergy": { "styles": ["precise"], "mult": 1.2, "text": "Precise arts steady the draw: +20% damage." },
+    "art": { "name": "Hunter's Volley", "skill": "hidden_weapons", "power": 3, "might": 4, "rest": 5, "damageType": "pierce", "text": "Three arrows in one breath." }
+  },
+  "throwing-needles": {
+    "element": "pierce",
+    "env": { "tag": "dark", "words": "night|dark|shadow|tomb|cave|unseen|smoke", "mult": 1.25, "effect": "pierce", "text": "Unseen needles find the gaps in any guard: +25% damage, resistances ignored." },
+    "synergy": { "styles": ["precise", "swift"], "mult": 1.15, "text": "Quick, precise hands throw truer: +15% damage." },
+    "art": { "name": "Plum Blossom Needle Storm", "skill": "hidden_weapons", "power": 3, "might": 3, "rest": 4, "damageType": "pierce", "text": "A spray of needles at the acupoints." }
+  },
+  "bamboo-sword": {
+    "element": "slash",
+    "env": { "tag": "forest", "words": "forest|woods|bamboo|grove|trees|wind", "mult": 1.2, "text": "Wind through bamboo carries the light blade: +20% damage." },
+    "synergy": { "styles": ["swift"], "mult": 1.2, "text": "Swift footwork and the light blade: +20% damage." },
+    "art": { "name": "Bamboo Wind Cut", "skill": "swordsmanship", "power": 2, "might": 3, "rest": 3, "damageType": "slash", "text": "A whistling cut that never rests long." }
+  },
+  "bronze-saber": {
+    "element": "slash",
+    "env": { "tag": "crowd", "words": "crowd|bandits|gang|pack|horde|soldiers|several|many", "mult": 1.2, "effect": "stagger", "text": "Its jingling rings unnerve a crowd: +20% damage, foes hesitate." },
+    "synergy": { "styles": ["heavy"], "mult": 1.15, "text": "Heavy blows ring louder: +15% damage." },
+    "art": { "name": "Ringing Terror", "skill": "intimidation", "power": 3, "might": 2, "rest": 5, "damageType": "slash", "effect": "stagger", "text": "A roar and a ring of bronze that freeze lesser foes." }
+  },
+  "throwing-knives": {
+    "element": "pierce",
+    "env": { "tag": "dark", "words": "night|dark|shadow|alley|rooftop|ambush", "mult": 1.2, "text": "From the shadows the knives arrive first: +20% damage." },
+    "synergy": { "styles": ["swift"], "mult": 1.15, "text": "Swift arts throw faster: +15% damage." },
+    "art": { "name": "Willow Leaf Rain", "skill": "hidden_weapons", "power": 2, "might": 3, "rest": 3, "damageType": "pierce", "text": "Knives drift like falling willow leaves." }
+  },
+  "spirit-iron-sword": {
+    "element": "sword qi",
+    "env": { "tag": "qi", "words": "spirit vein|qi-rich|formation|array|spirit spring", "mult": 1.2, "text": "Where qi is thick the spirit iron hums brighter: +20% damage." },
+    "synergy": { "types": ["sword qi"], "mult": 1.25, "text": "Sword qi arts pour through spirit iron: +25% damage." },
+    "art": { "name": "Spirit Edge Release", "skill": "swordsmanship", "power": 4, "might": 7, "rest": 5, "damageType": "sword qi", "text": "The blade's stored qi bursts out in one edge." },
+    "growth": { "to": "earth", "text": "Bathed in a beast king's core, the spirit iron can awaken to Earth grade." }
+  },
+  "frost-edge": {
+    "element": "ice",
+    "env": { "tag": "wet", "words": "rain|river|lake|sea|water|swamp|marsh|snow|ice|mist|waterfall", "mult": 1.25, "effect": "freeze", "text": "Near water or in the rain the cold bites deep: +25% damage, and a great strike freezes the foe (its heavy blow is delayed two turns)." },
+    "synergy": { "types": ["ice"], "styles": ["guard"], "mult": 1.25, "text": "Ice arts and guard stances turn the frost into a wall: +25% damage." },
+    "art": { "name": "Frost Mirror Shield", "skill": "endurance", "power": 5, "might": 0, "rest": 6, "damageType": "ice", "effect": "shield", "text": "A shield of ice: the next blow against you is halved." },
+    "growth": { "to": "earth", "text": "A hidden glacier vein: frozen in the Northern Sea's ice for a season, it can awaken to Earth grade." },
+    "foeEdge": { "words": "fire|flame|lava|ember|burning", "text": "It melts the guard of fire-wielders: their resistance is ignored." }
+  },
+  "thunder-vein-sword": {
+    "element": "lightning",
+    "env": { "tag": "metal", "words": "armou?r|armored|iron|steel|bronze|knight|soldier|guard|chain", "mult": 1.3, "effect": "chain", "text": "Against metal-clad foes the lightning leaps from one to the next: +30% damage, it arcs to those nearby." },
+    "synergy": { "styles": ["swift"], "types": ["lightning"], "mult": 1.25, "text": "With movement arts it becomes a burst of speed: +25% damage." },
+    "art": { "name": "Falling Heaven Thunder", "skill": "qi_control", "power": 4, "might": 12, "rest": 7, "damageType": "lightning", "text": "One killing bolt dropped from the sky onto a single foe." },
+    "wetEdge": { "words": "rain|river|lake|water|swamp|marsh", "text": "In water it electrifies everything around: foes nearby are struck too." },
+    "tribulation": 0.7
+  },
+  "serpent-whip": {
+    "element": "poison",
+    "env": { "tag": "marsh", "words": "swamp|marsh|jungle|forest|undergrowth", "mult": 1.2, "effect": "stagger", "text": "In tangled ground the whip binds: +20% damage, the foe is held." },
+    "synergy": { "styles": ["control"], "types": ["poison"], "mult": 1.25, "text": "Control and poison arts coil with the whip: +25% damage." },
+    "art": { "name": "Green Serpent Bind", "skill": "hidden_weapons", "power": 4, "might": 4, "rest": 5, "damageType": "poison", "effect": "stagger", "text": "The whip coils and bites: the foe cannot strike hard next turn." }
+  },
+  "ember-fang-saber": {
+    "element": "fire",
+    "env": { "tag": "cold", "words": "ice|snow|frost|winter|cold|undead|ghost|wood|forest", "mult": 1.25, "effect": "pierce", "text": "Against cold, undead or wooden foes the flame sears: +25% damage, resistances ignored." },
+    "synergy": { "types": ["fire"], "styles": ["heavy"], "mult": 1.25, "text": "Fire arts and heavy blows fan its flame: +25% damage." },
+    "art": { "name": "Ember Fang Rend", "skill": "swordsmanship", "power": 3, "might": 9, "rest": 6, "damageType": "fire", "text": "A burning cut that leaves the wound aflame." },
+    "wetPenalty": 0.8
+  },
+  "blood-saber": {
+    "element": "blood",
+    "env": { "tag": "dark", "words": "night|blood|battlefield|massacre|tomb|grave", "mult": 1.25, "text": "Where blood has been spilled it drinks deep: +25% damage." },
+    "synergy": { "types": ["blood"], "mult": 1.25, "text": "Blood arts feed the saber: +25% damage." },
+    "art": { "name": "Blood Drinking Slash", "skill": "swordsmanship", "power": 5, "might": 12, "rest": 6, "damageType": "blood", "effect": "drain", "text": "A slash that drinks: you recover a tenth of your health." }
+  },
+  "thunder-spear": {
+    "element": "lightning",
+    "env": { "tag": "metal", "words": "armou?r|armored|iron|steel|knight|soldier|guard|army", "mult": 1.3, "effect": "chain", "text": "Thunder arcs through armoured ranks: +30% damage, it leaps to those nearby." },
+    "synergy": { "styles": ["heavy"], "types": ["lightning"], "mult": 1.25, "text": "Heavy thrusts crack like thunder: +25% damage." },
+    "art": { "name": "Nine Thunders Thrust", "skill": "athletics", "power": 5, "might": 14, "rest": 6, "damageType": "lightning", "text": "Nine thrusts, nine claps of thunder." },
+    "tribulation": 0.7
+  },
+  "moon-sword": {
+    "element": "ice",
+    "env": { "tag": "night", "words": "night|moon|moonlight|dark|dusk", "mult": 1.3, "effect": "freeze", "text": "Under the moon its cold doubles: +30% damage, a great strike freezes." },
+    "synergy": { "types": ["ice", "soul"], "mult": 1.25, "text": "Ice and soul arts draw on the eclipse in its steel: +25% damage." },
+    "art": { "name": "Lunar Eclipse", "skill": "swordsmanship", "power": 6, "might": 10, "rest": 7, "damageType": "soul", "text": "For a breath the moon goes dark and the foe's spirit with it." },
+    "growth": { "to": "immortal", "text": "Under a total eclipse, fed with moonlit jade, it can awaken to Immortal grade." }
+  },
+  "righteous-sword": {
+    "element": "holy",
+    "env": { "tag": "evil", "words": "demon|demonic|ghost|undead|corpse|cult|evil|blood demon", "mult": 1.35, "effect": "pierce", "text": "Against evil it blazes: +35% damage, resistances ignored." },
+    "synergy": { "types": ["holy"], "styles": ["guard"], "mult": 1.2, "text": "Righteous arts and guard stances: +20% damage." },
+    "art": { "name": "Haoran Judgement", "skill": "persuasion", "power": 6, "might": 10, "rest": 7, "damageType": "holy", "text": "Righteous qi that judges the wicked." }
+  },
+  "asura-gauntlets": {
+    "element": "blunt",
+    "env": { "tag": "wounded", "words": "bleeding|wounded|injured|desperate|cornered", "mult": 1.3, "text": "The more you bleed the harder they hit: +30% damage." },
+    "synergy": { "styles": ["heavy"], "mult": 1.3, "text": "Heavy fists drink the gauntlets' rage: +30% damage." },
+    "art": { "name": "Asura Thousand Fists", "skill": "fist_and_palm", "power": 4, "might": 16, "rest": 7, "damageType": "blunt", "text": "A storm of fists that leaves nothing standing." }
+  },
+  "elemental-fan": {
+    "element": "fire",
+    "env": { "tag": "open", "words": "wind|sky|peak|cliff|storm|open", "mult": 1.25, "text": "In the open wind every wave grows: +25% damage." },
+    "synergy": { "types": ["fire", "ice", "lightning", "elemental"], "mult": 1.2, "text": "Any elemental art rides the fan's wind: +20% damage." },
+    "art": { "name": "Five Winds Cycle", "skill": "qi_control", "power": 6, "might": 9, "rest": 6, "damageType": "elemental", "text": "Five elements in five waves." }
+  },
+  "dragon-bone-sword": {
+    "element": "sword qi",
+    "env": { "tag": "sky", "words": "sky|flight|flying|clouds|storm|heaven", "mult": 1.3, "text": "In the sky the dragon in the bone wakes: +30% damage." },
+    "synergy": { "types": ["sword qi"], "styles": ["heavy", "sweeping"], "mult": 1.25, "text": "Grand sword arts let the dragon roar: +25% damage." },
+    "art": { "name": "True Dragon's Roar", "skill": "swordsmanship", "power": 8, "might": 20, "rest": 8, "damageType": "sword qi", "text": "A dragon-shaped sword light that shakes the heavens." },
+    "growth": { "to": "heaven", "text": "Bathed in a heavenly tribulation's lightning, the bone can awaken to Heaven grade." }
+  },
+  "heaven-sword": {
+    "element": "sword qi",
+    "env": { "tag": "storm", "words": "storm|thunder|lightning|tribulation|heaven", "mult": 1.35, "text": "Under a storm it remembers cutting the tribulation cloud: +35% damage." },
+    "synergy": { "types": ["sword qi", "lightning"], "mult": 1.3, "text": "Sword qi and lightning arts: +30% damage." },
+    "art": { "name": "Sever the Heavens", "skill": "swordsmanship", "power": 10, "might": 30, "rest": 9, "damageType": "sword qi", "text": "The cut that split a tribulation cloud." },
+    "tribulation": 0.6
+  }
+}

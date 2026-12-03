@@ -30,6 +30,7 @@ import {
 import { cn, getAvatarCropStyle } from "../../lib/utils";
 import type { CharacterSheetCard, GameCharacterSheetRuleset } from "./GameCharacterSheet";
 import { RulesetItemDetails } from "./GameInventory";
+import { voyageEquippedWeapon, voyageWeaponDetails, voyageWeaponSoul } from "./voyage-weapons";
 import { voyageSectOffers, voyageSectRank, voyageSectShelves, type VoyageSectOffer } from "./voyage-sect";
 import {
   VOYAGE_MASTERY_LABELS,
@@ -88,6 +89,9 @@ export interface VoyageCheckPick {
   /** P3-22: how hard the technique's hit lands, and the turns it rests after use. */
   might?: number;
   restTurns?: number;
+  /** P4-5: a weapon art: its damage type, and that it is the weapon's own. */
+  damageType?: string;
+  weaponArt?: boolean;
   /** A training session: no roll; practice is paid once the message is sent and answered. */
   train?: boolean;
   /** A rest (the ruleset's rest id): it recovers once the message is sent and answered. */
@@ -1038,6 +1042,18 @@ function InventoryTab({ ctx }: { ctx: PanelContext }) {
                         storedEntries={stack.storedEntries}
                       />
                     )}
+                    {(() => {
+                      // P4-5: the weapon's soul: what sets it apart from others of its grade.
+                      const soul = voyageWeaponSoul(stack.item ?? null);
+                      if (!soul) return null;
+                      return (
+                        <ul className="mt-2 space-y-0.5 rounded-xl bg-white/[0.04] p-2.5 text-[0.78rem] text-white/70">
+                          {voyageWeaponDetails(soul).map((line) => (
+                            <li key={line}>{line}</li>
+                          ))}
+                        </ul>
+                      );
+                    })()}
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                       {ctx.onSetQuantity && (
                         <ActionButton
@@ -1965,6 +1981,59 @@ function AbilitiesTab({ ctx }: { ctx: PanelContext }) {
         {learned.filter(match).map((t) => card(t))}
         {!learned.length && <p className="py-4 text-sm text-white/40">No techniques yet.</p>}
       </div>
+      {(() => {
+        // P4-5: the equipped weapon's art, used like a technique; it rests long.
+        const weapon = voyageEquippedWeapon(ctx.stacks);
+        const art = weapon?.soul.art;
+        if (!weapon || !art) return null;
+        const resting = ctx.cooldowns?.[art.name.toLowerCase()] ?? 0;
+        return (
+          <>
+            <SectionTitle>Weapon art</SectionTitle>
+            <div className="border-t border-white/[0.07]">
+              <Expandable
+                accent="#f472b6"
+                title={<span>{art.name}</span>}
+                detail={
+                  <span className="flex flex-wrap items-center gap-x-2">
+                    <span>{weapon.name}</span>
+                    <span className="text-rose-300">Might {art.might}</span>
+                    <span>{art.damageType}</span>
+                    <span>{resting > 0 ? `recovering ${resting}` : `rests ${art.rest} turns`}</span>
+                  </span>
+                }
+              >
+                <p>{art.text}</p>
+                <p className="mt-1.5 text-[0.78rem] text-white/50">
+                  Rolled with {skillLabel(art.skill)}; Power {art.power} ({Math.floor(art.power / 3)} rung easier). Changes with the weapon you
+                  hold.
+                </p>
+                <div className="mt-3 flex justify-end">
+                  <ActionButton
+                    disabled={resting > 0 || ruleset.readOnly}
+                    onClick={() =>
+                      ctx.onAction?.(`Use ${art.name} to `, {
+                        skill: art.skill,
+                        skillLabel: skillLabel(art.skill),
+                        source: art.name,
+                        bonus: art.power,
+                        might: art.might,
+                        restTurns: art.rest,
+                        damageType: art.damageType,
+                        weaponArt: true,
+                      })
+                    }
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Swords size={13} /> Use
+                    </span>
+                  </ActionButton>
+                </div>
+              </Expandable>
+            </div>
+          </>
+        );
+      })()}
       <SectionTitle>Locked</SectionTitle>
       <p className="mb-2 text-[0.78rem] text-white/50">
         Techniques you have found: manuals, masters, inheritances. Learn one once your realm is high enough.

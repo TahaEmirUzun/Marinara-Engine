@@ -17,7 +17,7 @@ let REALMS = [
 ];
 const realmTable = (values) => Object.fromEntries(REALMS.map(([id], i) => [id, values[i]]));
 
-// ── Item tiers: five main tiers, each with Early / Mid / Late grades ──
+// ── Item tiers: five tiers (P4-4: no Early/Mid/Late; weapons differ by their soul instead) ──
 let TIERS = [
   ["mortal", "Mortal"],
   ["spirit", "Spirit"],
@@ -492,14 +492,14 @@ let PILLS = [
 ];
 
 function itemEntry([id, label, summary, category, rarity, grade, stats, slots, worn, cost]) {
-  const item = { category, rarity, stats: { grade, ...stats }, slots };
+  const item = { category, rarity, stats: { ...stats }, slots }; // P4-4: one tier per item, no Early/Mid/Late
   if (worn) item.worn = { modifiers: [{ to: "checks", skills: worn.skills, flat: worn.flat }] };
   if (cost > 0) item.cost = { amount: cost, unit: "low_stone" };
   return { id, label, summary, filters: { tier: rarity }, item };
 }
 
 function pillEntry([id, label, summary, rarity, grade, use, cost]) {
-  const item = { category: "pill", rarity, stats: { grade }, cost: { amount: cost, unit: "low_stone" } };
+  const item = { category: "pill", rarity, stats: {}, cost: { amount: cost, unit: "low_stone" } };
   if (use) {
     item.use = { kind: use.kind || "buff", targets: "self", consumes: true };
     if (use.amount) item.use.amount = use.amount;
@@ -649,6 +649,8 @@ const DB_ITEMS = [
   ["leather-vest", "Wolf Leather Vest", "Tough hide from a spirit wolf.", "armor", "mortal", "mid", { guard: 3 }, { body: 1 }, { skills: ["endurance"], flat: 1 }, 45],
   ["copper-bracers", "Copper Bracers", "Turn a blade aside at the wrist.", "armor", "mortal", "early", { guard: 1 }, { accessory: 1 }, { skills: ["fist_and_palm"], flat: 1 }, 25],
   ["luck-charm", "Red String Luck Charm", "A grandmother's knot for safe travels.", "accessory", "mortal", "early", {}, { accessory: 1 }, { skills: ["perception"], flat: 1 }, 20],
+  ["thunder-vein-sword", "Thunder Vein Sword", "Lightning veins run through the blade; it crackles when drawn.", "weapon", "spirit", "mid", { attack: 8 }, { main_hand: 1 }, { skills: ["swordsmanship"], flat: 2 }, 420],
+  ["ember-fang-saber", "Ember Fang Saber", "A saber whose edge glows like coals.", "weapon", "spirit", "mid", { attack: 8 }, { main_hand: 1 }, { skills: ["intimidation"], flat: 2 }, 420],
   ["frost-edge", "Frost Edge Sword", "Cold qi frosts the blade at a touch.", "weapon", "spirit", "mid", { attack: 8 }, { main_hand: 1 }, { skills: ["swordsmanship"], flat: 2 }, 420],
   ["serpent-whip", "Green Serpent Whip", "Coils like a living snake.", "weapon", "spirit", "early", { attack: 6 }, { main_hand: 1 }, { skills: ["hidden_weapons"], flat: 2 }, 300],
   ["iron-scale-armor", "Black Iron Scale Armor", "Scales of spirit iron sewn on silk.", "armor", "spirit", "late", { guard: 8 }, { body: 1 }, { skills: ["endurance"], flat: 2 }, 520],
@@ -754,7 +756,7 @@ const techniques = buildTechniques();
 addDatabase();
 
 const ruleset = {
-  $comment: "Cultivation: a Voyage-style xianxia ruleset for Marinara Engine. Realms are the main level, items have five tiers with Early, Mid and Late grades, traits come from the guided builder, and checks land in Voyage-like bands.",
+  $comment: "Cultivation: a Voyage-style xianxia ruleset for Marinara Engine. Realms are the main level, items have five tiers and weapons a soul of their own (element, synergy, art, growth), traits come from the guided builder, and checks land in Voyage-like bands.",
   schemaVersion: 1,
   id: META.id,
   version: VERSION,
@@ -960,7 +962,7 @@ const ruleset = {
   gm: {
     checkGuidance: "This is a xianxia cultivation game. When an action's outcome is in doubt, call for a check with the most fitting skill and pick a difficulty from the ladder; a foe or obstacle of a higher realm is at least Very Hard. The Engine rolls and names the band. Narrate exactly that band: Critical Success and Great Success add a bonus, Mixed succeeds with a cost, Failure makes things worse, Critical Failure is a disaster. Never write numbers yourself.",
     sheetGuidance: "The sheets below are authoritative. Realm and stage are the main level: a higher realm is far stronger. Spend Qi when techniques are used, Stamina for exertion, Health for injuries. The game itself tracks Breakthrough progress, stages, foundation and realms from the player's rolls: never change them yourself, only narrate what the bracketed lines report. Every realm has a lifespan (Mortal 80, Body Tempering 100, Qi Condensation 150, Foundation 250, Core 500, Nascent Soul 1000 years and beyond); the game tracks the player's age. For everyone else, keep ages in mind: old cultivators near the end of their lifespan grow desperate for a breakthrough or a longevity treasure, their qi and blood decline, and some die of old age; a young genius is prized because time is on their side. Every third stage gives an attribute point and every realm breakthrough two, with a realm title; the player spends them, so never grant attribute gains yourself. The spirit root and the best cultivation method the player knows (a breathing art, sutra, scripture or canon) set how fast qi gathers; the game applies it, so a better method is a real treasure worth seeking. Pills and epiphanies may still raise Breakthrough progress. Move Path affinity when actions fit or betray the chosen path. Give practice to a skill each time it is used well.",
-    worldGuidance: "A cultivation world of sects, clans, spirit beasts and realms from Body Tempering to Immortal Ascension. Treasures are graded Mortal, Spirit, Earth, Immortal and Heaven, each Early, Mid or Late. Spirit stones are the currency of cultivators; mortals use silver. When a foe falls in a fight told in the story, the game rolls its loot itself and lists it in a bracketed line: narrate exactly that and add nothing. For other finds (a chest, a reward, a battle-screen win), use the loot tag to roll the realm-band table: mortal_loot (Mortal, Body Tempering), foundation_loot (Qi Condensation, Foundation Establishment), core_loot (Core Formation, Nascent Soul), soul_loot (Soul Transformation, Void Refinement), or immortal_loot (Immortal Ascension); add nothing beyond the roll. On Hard and Very Hard, foes hit harder and drain more qi and stamina, and stronger foes press both advantages, so narrate that pressure without inventing extra numbers. Fights are told in the story: the player's move is already rolled and damage taken is given in a bracketed line; narrate it, no battle screen. A foe's strong technique cannot be used again for a turn or more, as the player's techniques rest after use. Sheet commands: only health, qi, stamina and the sheet's tracks (no exhaustion track); never a rest command. A check marked already rolled gets no skill_check tag.",
+    worldGuidance: "A cultivation world of sects, clans, spirit beasts and realms from Body Tempering to Immortal Ascension. Treasures are graded Mortal, Spirit, Earth, Immortal and Heaven. Spirit stones are the currency of cultivators; mortals use silver. When a foe falls in a fight told in the story, the game rolls its loot itself and lists it in a bracketed line: narrate exactly that and add nothing. For other finds (a chest, a reward, a battle-screen win), use the loot tag to roll the realm-band table: mortal_loot (Mortal, Body Tempering), foundation_loot (Qi Condensation, Foundation Establishment), core_loot (Core Formation, Nascent Soul), soul_loot (Soul Transformation, Void Refinement), or immortal_loot (Immortal Ascension); add nothing beyond the roll. On Hard and Very Hard, foes hit harder and drain more qi and stamina, and stronger foes press both advantages, so narrate that pressure without inventing extra numbers. Fights are told in the story: the player's move is already rolled and damage taken is given in a bracketed line; narrate it, no battle screen. A foe's strong technique cannot be used again for a turn or more, as the player's techniques rest after use. Sheet commands: only health, qi, stamina and the sheet's tracks (no exhaustion track); never a rest command. A check marked already rolled gets no skill_check tag.",
     sheetSummary: {
       fields: ["realm", "stage", "spirit_root", "path"],
       derived: ["attack_power", "defense"],
@@ -982,7 +984,6 @@ const ruleset = {
     ],
     rarities: TIERS.map(([id, label]) => ({ id, label })),
     stats: [
-      { id: "grade", label: "Grade", type: "enum", values: ["early", "mid", "late"], valueLabels: { early: "Early", mid: "Mid", late: "Late" }, default: "early" },
       { id: "attack", label: "Attack", type: "number", min: 0, max: 80, default: 0 },
       { id: "guard", label: "Guard", type: "number", min: 0, max: 80, default: 0 },
     ],

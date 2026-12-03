@@ -317,6 +317,8 @@ import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
 import { reputationLabel } from "./reputation-label";
 import { voyageAwardTitles, type VoyageDeeds } from "./voyage-titles";
 import { VOYAGE_CAVE_SESSIONS, voyageSectRank, type VoyageSectOffer } from "./voyage-sect";
+import { voyageEquippedWeapon, voyageWeaponTurn } from "./voyage-weapons";
+import { voyageStrikeHarm, voyageTribulationFor } from "./voyage-tribulation";
 import {
   VOYAGE_MASTERY_CAP,
   VOYAGE_MASTERY_LABELS,
@@ -13080,6 +13082,7 @@ function GameSurfaceComponent({
       const difficulty = ladder[stepIndex]?.label ?? chosenDifficulty;
       let outcomeLine = "";
       let voyagePendingHarm: { amount: number; foe: string } | null = null;
+      let voyageDrainHeal = 0;
       let nextFoe: VoyageFoe | null = voyageFoe;
       let fightQi = 0;
       try {
@@ -13136,13 +13139,34 @@ function GameSurfaceComponent({
             outcomeLine += `\n[A fight begins: ${foe.name}, a ${foe.tier} foe with ${foe.maxHp} health${foeNotes.length ? `; ${foeNotes.join("; ")}` : ""}.]`;
           }
           const fightSheet = rulesetSheetFor(partyMembers.find((member) => member.id.startsWith("persona:"))?.id ?? partyMembers[0]?.id);
+          // P4-5: the equipped weapon's soul: its element, the scene that wakes it, the arts it answers.
+          const fightRows = ((((fightSheet?.status === "ok" ? fightSheet.envelope?.build : null) as { lists?: Record<string, unknown> } | null)
+            ?.lists?.techniques ?? []) as Array<Record<string, unknown>>);
+          const usedRow = check.source ? fightRows.find((row) => String(row.name ?? "").toLowerCase() === check.source!.toLowerCase()) : undefined;
+          const weapon = voyageEquippedWeapon(inventoryItemsRef.current);
+          const movedType = check.damageType ?? (check.source ? voyageDamageTypeOf(check.source) : null) ?? voyageDamageTypeOf(message);
+          const weaponTurn = weapon
+            ? voyageWeaponTurn({
+                weapon,
+                scene: `${message}\n${scene}`,
+                damageType: movedType,
+                style: typeof usedRow?.style === "string" ? usedRow.style : undefined,
+                band,
+                art: check.weaponArt === true,
+              })
+            : null;
+          if (weaponTurn?.lines.length) outcomeLine += `\n[${weaponTurn.lines.join(" ")}]`;
           const turn = voyageFightTurn({
             foe,
             band,
             techniquePower: resting > 0 ? 0 : (check.might ?? check.bonus ?? 0),
             playerMax: healthNow.max,
             harmMult: rungMult * gameMult,
-            damageType: (check.source ? voyageDamageTypeOf(check.source) : null) ?? voyageDamageType(message),
+            damageType: weaponTurn?.damageType ?? movedType ?? voyageDamageType(message),
+            bonusMult: weaponTurn?.mult,
+            ignoreResist: weaponTurn?.ignoreResist,
+            stagger: weaponTurn?.stagger,
+            shield: weaponTurn?.shield,
             playerResists: voyagePlayerResists(
               ((((fightSheet?.status === "ok" ? fightSheet.envelope?.build : null) as { lists?: Record<string, unknown> } | null)
                 ?.lists?.traits ?? []) as Array<Record<string, unknown>>).map((row) => String(row.name ?? "")),
@@ -13150,6 +13174,7 @@ function GameSurfaceComponent({
           });
           nextFoe = turn.foe;
           fightQi = turn.qiReward;
+          if (weaponTurn?.drain) voyageDrainHeal = Math.max(1, Math.round(healthNow.max * 0.1));
           let lootLine = "";
           if (turn.defeated) {
             void voyageRecordDeed(activeChatId, {
@@ -13245,10 +13270,69 @@ function GameSurfaceComponent({
               }
             }
           }
+          if (voyageDrainHeal > 0) {
+            ops.push({ op: "restore", pool: "health", amount: voyageDrainHeal });
+            outcomeLine += `\n[The weapon drinks: you recover ${voyageDrainHeal} Health. Do not change the number.]`;
+          }
           let live = sheet.live;
           for (const op of ops) {
             const applied = applyRulesetSheetOp(definition, build, live, op, undefined, sheet.items);
             if (applied.ok) live = applied.live;
+          }
+          // P4-2: the Great Filter. A realm breakthrough that succeeds draws heaven's lightning, strike by
+          // strike: Endurance for the body, Insight for the mind. Wounds that would kill fail it instead.
+          const rollWon = result.success && !/mixed/i.test(band);
+          let tribulationWon = rollWon;
+          if (check.source === "Breakthrough" && rollWon) {
+            const leaving = voyageRealmIndex(definition, (build as { fields?: Record<string, unknown> }).fields?.realm);
+            const trib = voyageTribulationFor(leaving);
+            const healthPool = readRulesetLive(definition, build, live, sheet.items).pools.find((p) => p.key === "health");
+            if (trib && healthPool) {
+              const weapon = voyageEquippedWeapon(inventoryItemsRef.current);
+              const rod = weapon?.soul.tribulation ?? 1;
+              const strikeRung = Math.max(1, Math.min(ladder.length - 1, baseIndex));
+              const strikeDifficulty = ladder[strikeRung]?.label ?? "Normal";
+              const endurance = skills.find((skill) => skill.id === "endurance")?.label ?? "Endurance";
+              const insight = skills.find((skill) => skill.id === "insight")?.label ?? "Insight";
+              let hp = healthPool.value;
+              const strikeNotes: string[] = [];
+              for (let strike = 1; strike <= trib.strikes; strike++) {
+                const mind = trib.mindStrikes.includes(strike);
+                let strikeBand = "Failure";
+                try {
+                  const { result: strikeResult } = await skillCheck.mutateAsync({
+                    chatId: activeChatId,
+                    skill: mind ? insight : endurance,
+                    difficulty: strikeDifficulty,
+                  });
+                  strikeBand = strikeResult.outcome ?? (strikeResult.success ? "Success" : "Failure");
+                } catch {
+                  /* a roll that could not run counts as a graze */
+                  strikeBand = "Mixed";
+                }
+                const harm = Math.round(healthPool.max * voyageStrikeHarm(strikeBand) * (mind ? 1 : rod));
+                hp -= harm;
+                strikeNotes.push(`${strike}${mind ? " (mind)" : ""}: ${strikeBand}${harm > 0 ? `, -${harm}` : ""}`);
+                if (hp <= 0) break;
+              }
+              if (hp <= 0) {
+                tribulationWon = false;
+                const left = Math.max(1, Math.round(healthPool.max * 0.05));
+                ops.length = 0;
+                const applied = applyRulesetSheetOp(definition, build, live, { op: "damage", pool: "health", amount: Math.max(0, healthPool.value - left) }, undefined, sheet.items);
+                if (applied.ok) live = applied.live;
+                outcomeLine += `\n[Heavenly tribulation: ${trib.name}, ${trib.look}. Strikes: ${strikeNotes.join("; ")}. The cultivator fails to withstand it: the breakthrough FAILS, meridians scorched, left with ${left}/${healthPool.max} Health. Narrate exactly this.]`;
+                toast.error(`${trib.name}: the tribulation was too much. The breakthrough fails.`);
+              } else {
+                const taken = healthPool.value - hp;
+                if (taken > 0) {
+                  const applied = applyRulesetSheetOp(definition, build, live, { op: "damage", pool: "health", amount: taken }, undefined, sheet.items);
+                  if (applied.ok) live = applied.live;
+                }
+                outcomeLine += `\n[Heavenly tribulation: ${trib.name}, ${trib.look}${rod < 1 && weapon ? `; the ${weapon.name} draws part of the lightning like a rod` : ""}. Strikes: ${strikeNotes.join("; ")}. The cultivator endures${taken > 0 ? `, losing ${taken} Health (${hp}/${healthPool.max})` : " unharmed"}. Narrate each strike as given.]`;
+                toast.success(`${trib.name} endured (${trib.strikes} strike${trib.strikes === 1 ? "" : "s"}).`);
+              }
+            }
           }
           // Cultivation: meditation gathers qi by band, a won exchange in a fight a little, any good
           // check a trickle; the pace slows with realm and stage. A realm breakthrough resolves here.
@@ -13278,7 +13362,7 @@ function GameSurfaceComponent({
               .catch(() => undefined);
           const step =
             check.source === "Breakthrough"
-              ? voyageBreakthroughStep(definition, build, live, sheet.items, won)
+              ? voyageBreakthroughStep(definition, build, live, sheet.items, tribulationWon)
               : voyageCultivationStep(
                   definition,
                   build,

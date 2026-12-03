@@ -5,6 +5,7 @@
 // couple of steps, a spirit treasure a few quests and a promotion a long stretch of service.
 
 import type { RulesetCatalogEntry } from "@marinara-engine/shared";
+import { voyageWeaponDetails, voyageWeaponSoul } from "./voyage-weapons";
 
 export interface VoyageSectRank {
   id: string;
@@ -124,7 +125,7 @@ export function voyageSectOffers(input: {
       note: book.entry.summary ?? "",
       tier,
       item: book.item,
-      details: itemDetails(data, tier),
+      details: [...itemDetails(data, tier), ...(voyageWeaponSoul(book.item) ? voyageWeaponDetails(voyageWeaponSoul(book.item)!) : [])],
       group: data?.category ?? "item",
       ...(preview ? { locked: rankLockText } : {}),
     });
@@ -226,6 +227,6 @@ export function voyageSectShelves(offers: readonly VoyageSectOffer[]): Array<[st
   shelves.push(["Cultivation methods", sorted(offers.filter((o) => o.kind === "technique" && o.group === "method"))]);
   const skills = [...new Set(offers.filter((o) => o.kind === "technique" && o.group !== "method").map((o) => o.group ?? "other"))];
   for (const skill of skills)
-    shelves.push([`${cap(words(skill))} arts`, sorted(offers.filter((o) => o.kind === "technique" && o.group === skill))]);
+    shelves.push([/arts?$/i.test(words(skill)) ? cap(words(skill)) : `${cap(words(skill))} arts`, sorted(offers.filter((o) => o.kind === "technique" && o.group === skill))]);
   return shelves.filter(([, list]) => list.length > 0);
 }
