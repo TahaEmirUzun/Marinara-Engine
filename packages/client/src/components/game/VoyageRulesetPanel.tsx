@@ -30,10 +30,11 @@ import {
 import { cn, getAvatarCropStyle } from "../../lib/utils";
 import type { CharacterSheetCard, GameCharacterSheetRuleset } from "./GameCharacterSheet";
 import { RulesetItemDetails } from "./GameInventory";
+import { voyageSectOffers, voyageSectRank, type VoyageSectOffer } from "./voyage-sect";
 import { useRulesetDefinitionText } from "../../hooks/use-ruleset-text";
 import { rulesetCatalogQuery } from "../../hooks/use-capability-packages";
 
-type Tab = "stats" | "inventory" | "skills" | "traits" | "abilities";
+type Tab = "stats" | "inventory" | "skills" | "traits" | "abilities" | "sect";
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "stats", label: "Stats" },
   { id: "inventory", label: "Inventory" },
@@ -113,6 +114,14 @@ export interface VoyageRulesetPanelProps {
   onEditSheet?: () => void;
   /** Turns each technique still needs before it can be used again, by lower-case name. */
   cooldowns?: Record<string, number>;
+  /** Fork voyage-ui: the sect's Contribution Pavilion, when the game keeps a contribution counter. */
+  sect?: {
+    points: number;
+    label: string;
+    rankId: string;
+    caveSessions: number;
+    onBuy: (offer: VoyageSectOffer) => Promise<unknown> | void;
+  };
 }
 
 /** Turns a technique rests after use: weak ones (power 2 or less) none, then one turn per three
@@ -397,7 +406,7 @@ export function VoyageRulesetPanel(props: VoyageRulesetPanelProps) {
   return (
     <div className="flex min-h-0 flex-col">
       <nav className="sticky top-0 z-10 -mx-3 -mt-3 mb-3 flex justify-center gap-5 border-b border-white/10 bg-zinc-950/95 px-3 pt-2 backdrop-blur">
-        {TABS.map((t) => (
+        {[...TABS, ...(props.sect ? [{ id: "sect" as Tab, label: "Sect" }] : [])].map((t) => (
           <button
             key={t.id}
             type="button"
@@ -416,6 +425,7 @@ export function VoyageRulesetPanel(props: VoyageRulesetPanelProps) {
       {tab === "skills" && <SkillsTab ctx={ctx} />}
       {tab === "traits" && <TraitsTab ctx={ctx} />}
       {tab === "abilities" && <AbilitiesTab ctx={ctx} />}
+      {tab === "sect" && props.sect && <SectTab ctx={ctx} />}
     </div>
   );
 }
@@ -714,6 +724,113 @@ function StatsTab({ ctx }: { ctx: PanelContext }) {
 }
 
 // ── Inventory ──
+
+/** Fork voyage-ui: the Contribution Pavilion: what the sect's points buy (P3-21). */
+function SectTab({ ctx }: { ctx: PanelContext }) {
+  const sect = ctx.sect!;
+  const definition = ctx.ruleset.definition;
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [kind, setKind] = useState<"all" | VoyageSectOffer["kind"]>("all");
+  const rank = voyageSectRank(sect.rankId);
+  const realmIndex = voyageRealmIndex(definition, fieldValue(ctx, "realm"));
+  const known = (((ctx.build as { lists?: Record<string, unknown> }).lists?.techniques ?? []) as Array<Record<string, unknown>>).map(
+    (row) => String(row.name ?? ""),
+  );
+  const offers = voyageSectOffers({
+    rankId: sect.rankId,
+    realmIndex,
+    items: ctx.itemBook?.entries ?? [],
+    techniques: catalogEntries(definition, "techniques"),
+    known,
+  });
+  const shown = offers.filter(
+    (offer) =>
+      (kind === "all" || offer.kind === kind || (kind === "cave" && offer.kind === "rank")) &&
+      (!query.trim() || offer.name.toLowerCase().includes(query.trim().toLowerCase())),
+  );
+  const groups: Array<[string, VoyageSectOffer[]]> = [
+    ["Sect standing", shown.filter((o) => o.kind === "rank" || o.kind === "cave")],
+    ["Pills and treasures", shown.filter((o) => o.kind === "item")],
+    ["Scripture Hall techniques", shown.filter((o) => o.kind === "technique")],
+  ];
+  return (
+    <div className="flex min-h-full flex-col">
+      <div className="rounded-2xl bg-white/[0.05] p-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-sm text-white/60">{sect.label}</span>
+          <span className="text-2xl font-semibold text-amber-300">{sect.points}</span>
+        </div>
+        <div className="mt-1 text-[0.8rem] text-white/60">
+          {rank.label} · {rank.perk}
+          {sect.caveSessions > 0 ? ` · Cave: ${sect.caveSessions} sessions left` : ""}
+        </div>
+        <div className="mt-1 text-[0.75rem] text-white/40">Earned by sect quests and missions; a finished quest pays the most.</div>
+      </div>
+      <div className="mt-3">
+        <SearchBox value={query} onChange={setQuery} placeholder="Search the pavilion" />
+      </div>
+      <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+        {(
+          [
+            ["all", "All"],
+            ["cave", "Standing"],
+            ["item", "Treasures"],
+            ["technique", "Techniques"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setKind(id)}
+            className={cn(
+              "shrink-0 rounded-full px-3 py-1 text-[0.8rem]",
+              kind === id ? "bg-white text-black" : "bg-white/[0.07] text-white/70 hover:bg-white/10",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {groups.map(([title, list]) =>
+        list.length === 0 ? null : (
+          <div key={title}>
+            <SectionTitle>{title}</SectionTitle>
+            <div className="flex flex-col gap-2">
+              {list.map((offer) => {
+                const short = sect.points < offer.price;
+                return (
+                  <div key={offer.key} className="rounded-xl bg-white/[0.04] p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium" style={offer.tier ? { color: TIER_COLORS[offer.tier] } : undefined}>
+                          {offer.name}
+                        </div>
+                        {offer.note && <div className="mt-0.5 line-clamp-2 text-[0.75rem] text-white/55">{offer.note}</div>}
+                        {offer.locked && <div className="mt-0.5 text-[0.75rem] text-rose-300/80">{offer.locked}</div>}
+                      </div>
+                      <ActionButton
+                        tone={short || offer.locked ? "ghost" : "primary"}
+                        disabled={!!offer.locked || short || busy !== null || ctx.ruleset.readOnly}
+                        title={short ? `Needs ${offer.price - sect.points} more` : undefined}
+                        onClick={() => {
+                          setBusy(offer.key);
+                          void Promise.resolve(sect.onBuy(offer)).finally(() => setBusy(null));
+                        }}
+                      >
+                        {busy === offer.key ? "…" : offer.price}
+                      </ActionButton>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
 
 function InventoryTab({ ctx }: { ctx: PanelContext }) {
   const { stacks, itemBook, ruleset } = ctx;

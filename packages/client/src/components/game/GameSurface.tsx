@@ -316,6 +316,7 @@ import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } fr
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
 import { reputationLabel } from "./reputation-label";
 import { voyageAwardTitles, type VoyageDeeds } from "./voyage-titles";
+import { VOYAGE_CAVE_SESSIONS, voyageSectRank, type VoyageSectOffer } from "./voyage-sect";
 import { VOYAGE_FIGHT_WORDS, VOYAGE_SCENE_ATTACK, voyageDamageType, voyageDamageTypeOf, voyagePlayerResists, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
 import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, VOYAGE_REALM_TITLES, voyageFoundationEase, voyageAgePenalty, voyageLifespan, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
@@ -8671,6 +8672,90 @@ function GameSurfaceComponent({
     [activeChatId, announceAdditions, commitInventory, inventoryRefusal, localizeUi],
   );
 
+  // Fork voyage-ui: the Contribution Pavilion (P3-21): sect points buy promotion, cave time, pills,
+  // treasures and techniques. Points come off the HUD counter first and go back if the buy fails.
+  const voyageContributionCounter = hudWidgets.find(
+    (widget) => widget.type === "counter" && /contribution|merit|sect points/i.test(widget.label),
+  );
+  const handleVoyageSectBuy = useCallback(
+    async (offer: VoyageSectOffer) => {
+      if (!activeChatId) return;
+      const setCounter = (count: number) => {
+        const counter = useGameModeStore
+          .getState()
+          .hudWidgets.find((widget) => widget.type === "counter" && /contribution|merit|sect points/i.test(widget.label));
+        if (!counter) return false;
+        syncHudWidgetsToChatCache(applyWidgetUpdate({ widgetId: counter.id, changes: { count } }));
+        return true;
+      };
+      const counter = useGameModeStore
+        .getState()
+        .hudWidgets.find((widget) => widget.type === "counter" && /contribution|merit|sect points/i.test(widget.label));
+      const before = Number(counter?.config.count ?? 0) || 0;
+      if (!counter || before < offer.price) {
+        toast.error(`Not enough ${counter?.label.toLowerCase() ?? "contribution"}.`);
+        return;
+      }
+      setCounter(before - offer.price);
+      const meta = (() => {
+        const cached = queryClient.getQueryData(chatKeys.detail(activeChatId)) as { metadata?: unknown } | undefined;
+        return (typeof cached?.metadata === "string" ? JSON.parse(cached.metadata) : (cached?.metadata ?? {})) as Record<string, unknown>;
+      })();
+      const playerId = partyMembersRef.current.find((member) => member.id.startsWith("persona:"))?.id ?? partyMembersRef.current[0]?.id;
+      const sheet = rulesetSheetForRef.current?.(playerId ?? null);
+      let done = false;
+      try {
+        if (offer.kind === "item" && offer.item) {
+          const [result] = await commitInventory([{ op: "add", name: offer.name, item: offer.item, count: 1 }]);
+          done = !!result?.ok;
+        } else if (offer.kind === "technique" && offer.row && sheet?.status === "ok" && sheet.envelope) {
+          const build = sheet.envelope.build as { lists?: Record<string, unknown[]> };
+          const rows = (build.lists?.techniques ?? []) as unknown[];
+          await sheet.onEnvelopeSave({
+            ...sheet.envelope,
+            build: { ...sheet.envelope.build, lists: { ...(build.lists ?? {}), techniques: [...rows, { ...offer.row }] } } as typeof sheet.envelope.build,
+          });
+          done = true;
+        } else if (offer.kind === "cave") {
+          const left = (Number(meta.voyageCaveSessions ?? 0) || 0) + VOYAGE_CAVE_SESSIONS;
+          await api.patch(`/chats/${activeChatId}/metadata`, { voyageCaveSessions: left });
+          done = true;
+        } else if (offer.kind === "rank" && offer.rank) {
+          const rank = voyageSectRank(offer.rank);
+          await api.patch(`/chats/${activeChatId}/metadata`, { voyageSectRank: rank.id });
+          if (sheet?.status === "ok" && sheet.envelope) {
+            const build = sheet.envelope.build as { lists?: Record<string, unknown[]> };
+            const traits = ((build.lists?.traits ?? []) as Array<Record<string, unknown>>).filter(
+              (row) => !String(row.name ?? "").startsWith("Sect Rank:"),
+            );
+            await sheet.onEnvelopeSave({
+              ...sheet.envelope,
+              build: {
+                ...sheet.envelope.build,
+                lists: { ...(build.lists ?? {}), traits: [...traits, { name: `Sect Rank: ${rank.label}`, notes: rank.perk }] },
+              } as typeof sheet.envelope.build,
+            });
+          }
+          done = true;
+        }
+      } catch {
+        done = false;
+      }
+      if (!done) {
+        setCounter(before);
+        toast.error(`Could not get ${offer.name}; the points were returned.`);
+        return;
+      }
+      void queryClient.invalidateQueries({ queryKey: chatKeys.detail(activeChatId) });
+      toast.success(`${offer.name} for ${offer.price} ${counter.label.toLowerCase()}`);
+      voyageNoteRef.current +=
+        offer.kind === "rank"
+          ? `\n[The sect has promoted the character to ${voyageSectRank(offer.rank).label} for ${offer.price} ${counter.label.toLowerCase()}. Elders and disciples treat them by that rank now.]`
+          : `\n[At the sect's Contribution Pavilion the character spent ${offer.price} ${counter.label.toLowerCase()} on ${offer.kind === "technique" ? `the technique manual ${offer.name} (learned)` : offer.kind === "cave" ? `a Spirit Peak meditation cave (${VOYAGE_CAVE_SESSIONS} cultivation sessions)` : offer.name}. Mention it if it fits.]`;
+    },
+    [activeChatId, commitInventory, queryClient],
+  );
+
   /** Items picked from the ruleset, one of each, into one party member's bag (the player's without
    *  `holder`), in one change. Resolves to the stack the last one went onto, so the screen can select
    *  it. */
@@ -12792,8 +12877,9 @@ function GameSurfaceComponent({
           const [used] = await commitInventory([{ op: "take", name: pill.name, count: 1, as: "used" }]).catch(() => []);
           if (used?.ok) prep.push(`a ${pill.name} (used up)`);
         }
-        if (/\b(spirit vein|spirit spring|cultivation chamber|meditation chamber|secluded|closed-door|qi-rich|spirit array|gathering array|sacred ground)\b/i.test(`${message} ${(latestAssistantMsg?.content ?? "").slice(-800)}`))
-          prep.push("a qi-rich place");
+        const inCave = (Number(chatMeta.voyageCaveSessions ?? 0) || 0) > 0;
+        if (inCave || /\b(spirit vein|spirit spring|cultivation chamber|meditation chamber|secluded|closed-door|qi-rich|spirit array|gathering array|sacred ground)\b/i.test(`${message} ${(latestAssistantMsg?.content ?? "").slice(-800)}`))
+          prep.push(inCave ? "a rented Spirit Peak meditation cave" : "a qi-rich place");
         const fails = Math.min(2, Number(chatMeta.voyageBreakthroughFails ?? 0) || 0);
         if (fails > 0) prep.push(`what ${fails === 1 ? "an earlier failure" : "earlier failures"} taught`);
         const ease = voyageFoundationEase(realm?.fields?.foundation);
@@ -12975,10 +13061,19 @@ function GameSurfaceComponent({
               : won && /great|critical success/i.test(band)
                 ? 2
                 : 0;
+          // A rented Spirit Peak cave (P3-21): a cultivation session there gathers half again as much,
+          // and each session or breakthrough attempt in it uses one of the rental.
+          const caveLeft = Number(chatMeta.voyageCaveSessions ?? 0) || 0;
+          const inCave = caveLeft > 0 && (cultivating || check.source === "Breakthrough");
+          if (inCave)
+            void api
+              .patch(`/chats/${activeChatId}/metadata`, { voyageCaveSessions: caveLeft - 1 })
+              .then(() => queryClient.invalidateQueries({ queryKey: chatKeys.detail(activeChatId) }))
+              .catch(() => undefined);
           const step =
             check.source === "Breakthrough"
               ? voyageBreakthroughStep(definition, build, live, sheet.items, won)
-              : voyageCultivationStep(definition, build, live, sheet.items, base);
+              : voyageCultivationStep(definition, build, live, sheet.items, inCave && cultivating ? Math.round(base * 1.5) : base);
           for (const op of step.ops) {
             const applied = applyRulesetSheetOp(definition, build, live, op, undefined, sheet.items);
             if (applied.ok) live = applied.live;
@@ -13059,6 +13154,7 @@ function GameSurfaceComponent({
       sendInventory,
       commitInventory,
       chatMeta.voyageBreakthroughFails,
+      chatMeta.voyageCaveSessions,
     ],
   );
 
@@ -15272,6 +15368,17 @@ function GameSurfaceComponent({
                                 onSetQuantity={handleSetInventoryStackQuantity}
                                 onAction={handleVoyageAction}
                                 cooldowns={voyageCooldowns}
+                                sect={
+                                  voyageContributionCounter && voyageCharacterId.startsWith("persona:")
+                                    ? {
+                                        points: Number(voyageContributionCounter.config.count ?? 0) || 0,
+                                        label: voyageContributionCounter.label,
+                                        rankId: String(chatMeta.voyageSectRank ?? "outer"),
+                                        caveSessions: Number(chatMeta.voyageCaveSessions ?? 0) || 0,
+                                        onBuy: handleVoyageSectBuy,
+                                      }
+                                    : undefined
+                                }
                                 onEditSheet={() => {
                                   const id = voyageCharacterId;
                                   setVoyageCharacterId(null);
