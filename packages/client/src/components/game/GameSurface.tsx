@@ -314,7 +314,7 @@ import { GameInput } from "./GameInput";
 import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
-import { VOYAGE_FIGHT_WORDS, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
+import { VOYAGE_FIGHT_WORDS, VOYAGE_SCENE_ATTACK, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
 import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageFoundationEase, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
@@ -12669,8 +12669,13 @@ function GameSurfaceComponent({
         // good band hurts the foe, a poor one lets it answer; its heavy blows need its strong
         // technique, which rests like the player's. Health, damage and the win are the game's numbers.
         const scene = (latestAssistantMsg?.content ?? "").slice(-800);
+        // A fight starts from the player's own fighting words or a foe in the scene turning on them,
+        // never from a word the narration happened to use; a turn spent on something else is no blow.
         const fighting =
-          voyageStoryFightsRef.current && (!!voyageFoe || VOYAGE_FIGHT_WORDS.test(`${message} ${scene}`));
+          voyageStoryFightsRef.current &&
+          (VOYAGE_FIGHT_WORDS.test(message) ||
+            VOYAGE_SCENE_ATTACK.test(scene) ||
+            (!!voyageFoe && !!check.source && check.source !== "Breakthrough"));
         const fightPlayer = partyMembers.find((member) => member.id.startsWith("persona:"));
         const fightSheet = rulesetSheetFor(fightPlayer?.id ?? partyMembers[0]?.id);
         const healthNow =

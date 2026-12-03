@@ -48,7 +48,11 @@ const TIER_BY_RUNG: Record<string, VoyageFoeTier> = {
 const HEALTH_BY_DIFFICULTY: Record<string, number> = { casual: 0.75, normal: 1, hard: 1.25, brutal: 1.5 };
 
 export const VOYAGE_FIGHT_WORDS =
-  /\b(attack|strike|slash|stab|cut|punch|kick|parry|dodge|block|fight|duel|beast|enemy|foe|charges?|lunges?|claws?|fangs?)\b/i;
+  /\b(attack(s|ed|ing)?|strik(e|es|ing)|struck|slash(es|ed|ing)?|stab(s|bed|bing)?|punch(es|ed|ing)?|kick(s|ed|ing)?|parr(y|ies|ied|ying)|dodg(e|es|ed|ing)|fight(s|ing)?|fought|duel(s|led|ling)?|lunge(s|d)? at|charge(s|d)? at|swing(s)? (my|at)|cut (it|him|her|them|down|at))\b/i;
+
+/** The scene turning on the player: a foe that attacks them starts a fight their words did not. */
+export const VOYAGE_SCENE_ATTACK =
+  /\b(attacks? you|lunges? at you|charges? at you|strikes? at you|leaps? at you|swings? at you|ambush(es|ed)? you|comes? at you|hurls? itself at you)\b/i;
 
 const FOE_NOUNS =
   "beast|wolf|wolves|tiger|bear|boar|serpent|snake|python|ape|bandit|bandits|thug|rogue|assassin|cultivator|disciple|elder|guard|demon|ghost|spirit|corpse|zombie|monster|eagle|hawk|scorpion|spider";
