@@ -376,7 +376,7 @@ const SKILL_WORDS: Record<string, RegExp> = {
   formations: /\b(array|formation|talisman|seal|ward)\w*/i,
   lore: /\b(recall|remember|know about|history|legend|identify)\w*/i,
   medicine: /\b(heal|treat|bandage|cure|poison|tend)\w*/i,
-  persuasion: /\b(persuade|convince|negotiate|bargain|plead|ask (?:him|her|them)|talk (?:him|her|them))\w*/i,
+  persuasion: /\b(persuade|convince|negotiate|bargain|plead|ask (?:him|her|them)|talk (?:him|her|them)|charm|flatter|compliment|flirt|sweet[- ]talk|win (?:him|her|them) over|befriend|reassure|coax|sweet words)\w*/i,
   intimidation: /\b(threaten|intimidate|glare|scare|menace|warn)\w*/i,
   deception: /\b(lie|bluff|deceive|pretend|disguise|trick|feint)\w*/i,
 };

@@ -16327,33 +16327,110 @@ function GameSurfaceComponent({
                             // Read off activeExperienceChrome, never raw experienceChrome: the request
                             // has to evaporate when the experience is no longer the live surface.
                             requestsCollapsedNarration={activeExperienceChrome?.requestsCollapsedNarration}
-                            inputSlot={
-                              activeExperienceChrome?.providesPlayerInput ? undefined : (
-                                <GameInput
-                                  onSend={handleSendGameTurn}
-                                  onRollDice={handleRollDice}
-                                  hasPartyMembers={partyMembers.length > 0}
-                                  pendingMoveLabel={pendingMapMove?.label ?? null}
-                                  onClearPendingMove={() => setPendingMapMove(null)}
-                                  disabled={
-                                    gameInputGenerationBlocked || sequentialGameMediaPending || !sessionInteractive
-                                  }
-                                  draftDisabled={!sessionInteractive}
-                                  isStreaming={gameInputGenerationBlocked}
-                                  inline
-                                  draftKey={activeChatId}
-                                  focusToken={gameInputFocusToken}
-                                  sendToken={gameInputSendToken}
-                                  onSendTokenUnsent={retryWithoutUnsentTurn}
-                                  onIllustrate={handleManualSceneIllustration}
-                                  spatialCapabilityEnabled={hierarchicalMapsActive}
-                                  interruptMode={pendingInterruptMode}
-                                  sessionConcluded={!sessionInteractive}
-                                  onStartNewSession={handleStartNewSession}
-                                  startNewSessionPending={startSessionLocked}
-                                />
-                              )
-                            }
+                        inputSlot={
+                          activeExperienceChrome?.providesPlayerInput ? undefined : (
+                            <>
+                              {voyageLayout && voyageActionBar}
+                              {gameRuleset.status === "ok" && (
+                                <div className="mb-1.5 flex flex-wrap items-center gap-1.5 px-1 text-[0.72rem] text-white/70">
+                                  <span className="text-white/45">Check</span>
+                                  <select
+                                    value={voyageCheck ? `pick:${voyageCheck.skill}` : voyageCheckMode}
+                                    onChange={(event) => {
+                                      const value = event.target.value;
+                                      if (value === "auto" || value === "off") {
+                                        setVoyageCheck(null);
+                                        setVoyageCheckMode(value);
+                                        return;
+                                      }
+                                      const skill = gameRuleset.definition.sheet.skills?.find(
+                                        (entry) => `pick:${entry.id}` === value,
+                                      );
+                                      if (skill) setVoyageCheck({ skill: skill.id, skillLabel: skill.label });
+                                    }}
+                                    className="rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-white/85 outline-none"
+                                  >
+                                    <option value="auto">Auto (from your words)</option>
+                                    <option value="off">No roll</option>
+                                    {(gameRuleset.definition.sheet.skills ?? []).map((skill) => (
+                                      <option key={skill.id} value={`pick:${skill.id}`}>
+                                        {voyageCheck?.skill === skill.id && voyageCheck.source
+                                          ? `${voyageCheck.source} (${skill.label})`
+                                          : skill.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <select
+                                    value={voyageCheckDifficulty}
+                                    onChange={(event) => setVoyageCheckDifficulty(event.target.value)}
+                                    className="rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-white/85 outline-none"
+                                  >
+                                    <option value="auto">Auto (from the scene)</option>
+                                    {(gameRuleset.definition.resolution.difficultyLadder ?? []).map((step) => (
+                                      <option key={step.label} value={step.label}>
+                                        {step.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <select
+                                    value={voyageFightMode}
+                                    title="How fights are played"
+                                    onChange={(event) =>
+                                      activeChatId &&
+                                      updateChatMetadata.mutate({ id: activeChatId, voyageFightMode: event.target.value })
+                                    }
+                                    className="rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-white/85 outline-none"
+                                  >
+                                    <option value="story">Fights: in the story</option>
+                                    <option value="story-permadeath">Fights: in the story, permadeath</option>
+                                    <option value="battle">Fights: battle screen</option>
+                                  </select>
+                                  {voyageFoe && voyageFightMode !== "battle" && (
+                                    <span
+                                      title={`${voyageFoe.tier} foe${voyageFoe.strongRest > 0 ? `, strong technique resting ${voyageFoe.strongRest}` : ""}`}
+                                      className="rounded-full border border-rose-400/30 bg-rose-500/15 px-2 py-0.5 text-rose-100"
+                                    >
+                                      {voyageFoe.name} {voyageFoe.hp}/{voyageFoe.maxHp}
+                                      <button
+                                        type="button"
+                                        aria-label="End this fight"
+                                        title="The fight is over: let the foe go"
+                                        onClick={clearVoyageFoe}
+                                        className="ml-1.5 text-rose-200/70 hover:text-white"
+                                      >
+                                        ×
+                                      </button>
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              <GameInput
+                                insertRequest={voyageInsert}
+                                onSend={handleSendWithVoyageCheck}
+                                onRollDice={handleRollDice}
+                                hasPartyMembers={partyMembers.length > 0}
+                                pendingMoveLabel={pendingMapMove?.label ?? null}
+                                onClearPendingMove={() => setPendingMapMove(null)}
+                                disabled={
+                                  gameInputGenerationBlocked || sequentialGameMediaPending || !sessionInteractive
+                                }
+                                draftDisabled={!sessionInteractive}
+                                isStreaming={gameInputGenerationBlocked}
+                                inline
+                                draftKey={activeChatId}
+                                focusToken={gameInputFocusToken}
+                                sendToken={gameInputSendToken}
+                                onSendTokenUnsent={retryWithoutUnsentTurn}
+                                onIllustrate={handleManualSceneIllustration}
+                                spatialCapabilityEnabled={hierarchicalMapsActive}
+                                interruptMode={pendingInterruptMode}
+                                sessionConcluded={!sessionInteractive}
+                                onStartNewSession={handleStartNewSession}
+                                startNewSessionPending={startSessionLocked}
+                              />
+                            </>
+                          )
+                        }
                           />
                         </GameTravelView>
                       );
