@@ -875,7 +875,26 @@ function cultivationState(definition: RulesetDefinition, build: RulesetSheetEnve
   const realmIndex = Math.max(0, realms.indexOf(realm));
   const stage = Math.max(1, Number(fields.stage ?? 1) || 1);
   const track = readRulesetLive(definition, build, live, items).tracks.find((t) => t.id === "breakthrough");
-  return { realms, realmLabels: realmField?.valueLabels ?? {}, realm, realmIndex, stage, track };
+  const foundationField = definition.sheet.fields?.find((f) => f.id === "foundation") as { max?: number } | undefined;
+  const foundation = Math.max(0, Number(fields.foundation ?? 0) || 0);
+  return {
+    realms,
+    realmLabels: realmField?.valueLabels ?? {},
+    realm,
+    realmIndex,
+    stage,
+    track,
+    foundation,
+    foundationMax: foundationField ? (foundationField.max ?? VOYAGE_FOUNDATION_MAX) : 0,
+  };
+}
+
+/** The most foundation a realm can hold (the ruleset's field may set its own). */
+export const VOYAGE_FOUNDATION_MAX = 20;
+
+/** Foundation points that make a breakthrough a rung easier: one rung per ten. */
+export function voyageFoundationEase(foundation: unknown): number {
+  return Math.max(0, Math.min(2, Math.floor((Number(foundation) || 0) / 10)));
 }
 
 /** Qi gathered toward the next stage. A full bar below stage 9 opens the next stage at once (the
@@ -901,6 +920,23 @@ export function voyageCultivationStep(
   }
   if (gain === 0) return { ops: [] };
   const by = Math.min(gain, st.track.max - st.track.value);
+  // At stage 9 with a full bar, the qi that no longer fits tempers the foundation (Tale of Immortal's
+  // "perfect foundation"): slowly, a point per four, toward more health and qi and an easier breakthrough.
+  const overflow = total - st.track.max;
+  if (st.stage >= 9 && overflow > 0 && st.foundationMax > 0) {
+    if (st.foundation >= st.foundationMax)
+      return {
+        ops: by > 0 ? [{ op: "track", track: "breakthrough", by }] : [],
+        message: `Qi full and foundation perfect (${st.foundation}/${st.foundationMax}): attempt a realm breakthrough.`,
+      };
+    const next = Math.min(st.foundationMax, st.foundation + Math.max(1, Math.round(overflow / 4)));
+    const ease = voyageFoundationEase(next) > voyageFoundationEase(st.foundation);
+    return {
+      ops: by > 0 ? [{ op: "track", track: "breakthrough", by }] : [],
+      fields: { foundation: next },
+      message: `Qi full: the excess tempers your foundation (${next}/${st.foundationMax}). Health and Qi grow${ease ? " and the breakthrough comes a rung easier" : ""}.`,
+    };
+  }
   return {
     ops: by > 0 ? [{ op: "track", track: "breakthrough", by }] : [],
     message:
@@ -929,7 +965,8 @@ export function voyageBreakthroughStep(
     const next = st.realms[st.realmIndex + 1]!;
     return {
       ops: [{ op: "track", track: "breakthrough", by: -st.track.value }],
-      fields: { realm: next, stage: 1 },
+      // The foundation is spent building the new realm.
+      fields: st.foundationMax > 0 ? { realm: next, stage: 1, foundation: 0 } : { realm: next, stage: 1 },
       message: `Breakthrough! You enter ${st.realmLabels[next] ?? next}.`,
     };
   }

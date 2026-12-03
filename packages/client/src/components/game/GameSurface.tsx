@@ -315,7 +315,7 @@ import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
 import { VOYAGE_FIGHT_WORDS, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
-import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageGuessCheck, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
+import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageFoundationEase, voyageGuessCheck, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
 import { GameProgressClocks } from "./GameProgressClocks";
@@ -11865,6 +11865,8 @@ function GameSurfaceComponent({
           updates.push({ widgetId: widget.id, changes: { statName: stat.name, value: realmLabel } });
         if (/^stage$/i.test(stat.name) && Number(stat.value) !== stage)
           updates.push({ widgetId: widget.id, changes: { statName: stat.name, value: stage } });
+        if (/^foundation$/i.test(stat.name) && Number(stat.value) !== (Number(fields.foundation ?? 0) || 0))
+          updates.push({ widgetId: widget.id, changes: { statName: stat.name, value: Number(fields.foundation ?? 0) || 0 } });
       }
     }
     if (updates.length === 0) return;
@@ -12624,7 +12626,9 @@ function GameSurfaceComponent({
           prep.push("a qi-rich place");
         const fails = Math.min(2, Number(chatMeta.voyageBreakthroughFails ?? 0) || 0);
         if (fails > 0) prep.push(`what ${fails === 1 ? "an earlier failure" : "earlier failures"} taught`);
-        const helps = prep.length - (fails > 0 ? 1 : 0) + fails;
+        const ease = voyageFoundationEase(realm?.fields?.foundation);
+        if (ease > 0) prep.push(`a ${ease > 1 ? "solid" : "sound"} foundation`);
+        const helps = prep.length - (fails > 0 ? 1 : 0) + fails - (ease > 0 ? 1 : 0) + ease;
         baseIndex = Math.max(1, Math.min(ladder.length - 1, normalIndex + Math.floor(realmIndex / 2) - helps));
         breakthroughPrep = prep.length ? ` Helped by ${prep.join(", ")}.` : " Unprepared: no pill, no qi-rich place.";
         if (prep.length) toast.info(`Breakthrough helped by ${prep.join(", ")}.`);

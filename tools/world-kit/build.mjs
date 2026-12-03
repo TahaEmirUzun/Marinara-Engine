@@ -528,6 +528,7 @@ const ruleset = {
     fields: [
       { id: "realm", label: "Realm", type: "enum", values: REALMS.map(([id]) => id), valueLabels: Object.fromEntries(REALMS), default: "body_tempering", section: "cultivation" },
       { id: "stage", label: "Stage", type: "number", min: 1, max: 9, default: 1, section: "cultivation" },
+      { id: "foundation", label: "Foundation", type: "number", min: 0, max: 20, default: 0, section: "cultivation" },
       { id: "spirit_root", label: "Spirit Root", type: "enum", values: ROOTS.map(([id]) => id), valueLabels: Object.fromEntries(ROOTS), default: "none", section: "cultivation" },
       { id: "path", label: "Path", type: "enum", values: PATHS.map(([id]) => id), valueLabels: Object.fromEntries(PATHS), default: "none", section: "cultivation" },
       { id: "origin", label: "Origin", type: "text", maxLength: 60, section: "traits" },
@@ -541,10 +542,13 @@ const ruleset = {
       { id: "realm_health", label: "Realm health", op: "enumTable", from: { field: "realm" }, table: realmTable(REALM_STATS.health), section: "cultivation" },
       { id: "realm_qi", label: "Realm qi", op: "enumTable", from: { field: "realm" }, table: realmTable(REALM_STATS.qi), section: "cultivation" },
       { id: "stage_growth", label: "Stage growth", op: "scale", of: { field: "stage" }, multiplier: 4, section: "cultivation" },
+      { id: "realm_step", label: "Realm step", op: "sum", of: [{ const: 1 }, { derived: "realm_index" }], section: "cultivation" },
+      { id: "foundation_depth", label: "Foundation depth", op: "multiply", of: [{ field: "foundation" }, { derived: "realm_step" }], section: "cultivation" },
+      { id: "foundation_growth", label: "Foundation growth", op: "scale", of: { derived: "foundation_depth" }, multiplier: 0.5, round: "down", section: "cultivation" },
       { id: "con_health", label: "Constitution health", op: "scale", of: { abilityScore: "con" }, multiplier: 3, section: "cultivation" },
       { id: "wis_qi", label: "Wisdom qi", op: "scale", of: { abilityScore: "wis" }, multiplier: 2, section: "cultivation" },
-      { id: "health_max", label: "Health maximum", op: "sum", of: [{ const: 20 }, { derived: "con_health" }, { derived: "realm_health" }, { derived: "stage_growth" }], section: "cultivation" },
-      { id: "qi_max", label: "Qi maximum", op: "sum", of: [{ const: 10 }, { derived: "wis_qi" }, { derived: "realm_qi" }, { derived: "stage_growth" }], section: "cultivation" },
+      { id: "health_max", label: "Health maximum", op: "sum", of: [{ const: 20 }, { derived: "con_health" }, { derived: "realm_health" }, { derived: "stage_growth" }, { derived: "foundation_growth" }], section: "cultivation" },
+      { id: "qi_max", label: "Qi maximum", op: "sum", of: [{ const: 10 }, { derived: "wis_qi" }, { derived: "realm_qi" }, { derived: "stage_growth" }, { derived: "foundation_growth" }], section: "cultivation" },
       { id: "stamina_max", label: "Stamina maximum", op: "sum", of: [{ const: 20 }, { abilityScore: "str" }, { abilityScore: "con" }, { derived: "realm_health" }], section: "cultivation" },
       { id: "attack_power", label: "Attack", op: "sum", of: [{ abilityMod: "str" }, { derived: "realm_bonus" }, { itemStat: { stat: "attack", from: "worn", pick: "sum" } }], section: "combat" },
       { id: "defense", label: "Defense", op: "sum", of: [{ const: 10 }, { abilityMod: "dex" }, { derived: "realm_bonus" }, { itemStat: { stat: "guard", from: "worn", pick: "sum" } }], section: "combat" },
@@ -642,7 +646,7 @@ const ruleset = {
   ],
   gm: {
     checkGuidance: "This is a xianxia cultivation game. When an action's outcome is in doubt, call for a check with the most fitting skill and pick a difficulty from the ladder; a foe or obstacle of a higher realm is at least Very Hard. The Engine rolls and names the band. Narrate exactly that band: Critical Success and Great Success add a bonus, Mixed succeeds with a cost, Failure makes things worse, Critical Failure is a disaster. Never write numbers yourself.",
-    sheetGuidance: "The sheets below are authoritative. Realm and stage are the main level: a higher realm is far stronger. Spend Qi when techniques are used, Stamina for exertion, Health for injuries. The game itself tracks Breakthrough progress, stages and realms from the player's rolls: never change them yourself, only narrate what the bracketed lines report. Pills and epiphanies may still raise Breakthrough progress. Move Path affinity when actions fit or betray the chosen path. Give practice to a skill each time it is used well.",
+    sheetGuidance: "The sheets below are authoritative. Realm and stage are the main level: a higher realm is far stronger. Spend Qi when techniques are used, Stamina for exertion, Health for injuries. The game itself tracks Breakthrough progress, stages, foundation and realms from the player's rolls: never change them yourself, only narrate what the bracketed lines report. Pills and epiphanies may still raise Breakthrough progress. Move Path affinity when actions fit or betray the chosen path. Give practice to a skill each time it is used well.",
     worldGuidance: "A cultivation world of sects, clans, spirit beasts and realms from Body Tempering to Immortal Ascension. Treasures are graded Mortal, Spirit, Earth, Immortal and Heaven, each Early, Mid or Late. Spirit stones are the currency of cultivators; mortals use silver. When a foe falls in a fight told in the story, the game rolls its loot itself and lists it in a bracketed line: narrate exactly that and add nothing. For other finds (a chest, a reward, a battle-screen win), use the loot tag to roll the realm-band table: mortal_loot (Mortal, Body Tempering), foundation_loot (Qi Condensation, Foundation Establishment), core_loot (Core Formation, Nascent Soul), soul_loot (Soul Transformation, Void Refinement), or immortal_loot (Immortal Ascension); add nothing beyond the roll. On Hard and Very Hard, foes hit harder and drain more qi and stamina, and stronger foes press both advantages, so narrate that pressure without inventing extra numbers. Fights are usually narrated in the story: the player's move is already rolled, and any damage the player takes is given in a bracketed line; narrate it and do not start a battle screen. A foe's strong technique (power 3 or more) cannot be used again for a turn or more, one turn per three points of power, the same rule the player follows.",
     sheetSummary: {
       fields: ["realm", "stage", "spirit_root", "path"],
