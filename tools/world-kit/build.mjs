@@ -77,6 +77,9 @@ let KITS = [
   { id: "kit_orphan", label: "Street kit", group: "origin", lines: [{ item: "armory/throwing-needles", equip: true }, { item: "armory/cloth-boots", equip: true }, { coins: "copper", count: 80 }] },
   { id: "kit_physician", label: "Physician's satchel", group: "origin", lines: [{ item: "armory/wooden-staff", equip: true }, { item: "armory/outer-robe", equip: true }, { item: "armory/minor-healing-pill", count: 3 }, { coins: "low_stone", count: 15 }] },
 ];
+// Lifespan by realm in years, as the genre has it (A Record of a Mortal's Journey: Qi Condensation
+// about 150, Foundation 200-250, Core Formation 500-600; each great realm roughly doubles it).
+let LIFESPANS = [80, 100, 150, 250, 500, 1000, 2000, 5000, 10000];
 let REALM_STATS = {
   bonus: [0, 0, 1, 2, 3, 5, 7, 9, 12],
   health: [0, 10, 25, 50, 90, 150, 240, 360, 520],
@@ -607,6 +610,7 @@ if (contentPath) {
   const C = JSON.parse(readFileSync(contentPath, "utf8"));
   if (C.meta) META = { ...META, ...C.meta };
   if (C.realms) REALMS = C.realms.map((r) => [r.id, r.label]);
+  if (C.realms) LIFESPANS = C.realms.map((r, i) => r.lifespan ?? LIFESPANS[Math.min(i, LIFESPANS.length - 1)]);
   if (C.realms) REALM_STATS = { bonus: C.realms.map((r) => r.checkBonus), health: C.realms.map((r) => r.health), qi: C.realms.map((r) => r.qi) };
   if (C.itemTiers) TIERS = C.itemTiers.map((t) => [t.id, t.label]);
   if (C.techniqueTierByRealm) TECH_TIERS = C.techniqueTierByRealm;
@@ -733,6 +737,7 @@ const ruleset = {
       { id: "realm", label: "Realm", type: "enum", values: REALMS.map(([id]) => id), valueLabels: Object.fromEntries(REALMS), default: "body_tempering", section: "cultivation" },
       { id: "stage", label: "Stage", type: "number", min: 1, max: 9, default: 1, section: "cultivation" },
       { id: "foundation", label: "Foundation", type: "number", min: 0, max: 20, default: 0, section: "cultivation" },
+      { id: "age", label: "Age (years)", type: "number", min: 1, max: 100000, default: 18, section: "cultivation" },
       { id: "attribute_points", label: "Attribute points", type: "number", min: 0, max: 60, default: 0, section: "cultivation" },
       { id: "spirit_root", label: "Spirit Root", type: "enum", values: ROOTS.map(([id]) => id), valueLabels: Object.fromEntries(ROOTS), default: "none", section: "cultivation" },
       { id: "path", label: "Path", type: "enum", values: PATHS.map(([id]) => id), valueLabels: Object.fromEntries(PATHS), default: "none", section: "cultivation" },
@@ -743,6 +748,7 @@ const ruleset = {
     ],
     derived: [
       { id: "realm_index", label: "Realm rank", op: "enumTable", from: { field: "realm" }, table: realmTable(REALMS.map((_, i) => i)), section: "cultivation" },
+      { id: "lifespan", label: "Lifespan (years)", op: "enumTable", from: { field: "realm" }, table: realmTable(LIFESPANS), section: "cultivation" },
       { id: "realm_bonus", label: "Realm bonus to checks", op: "enumTable", from: { field: "realm" }, table: realmTable(REALM_STATS.bonus), section: "cultivation" },
       { id: "realm_health", label: "Realm health", op: "enumTable", from: { field: "realm" }, table: realmTable(REALM_STATS.health), section: "cultivation" },
       { id: "realm_qi", label: "Realm qi", op: "enumTable", from: { field: "realm" }, table: realmTable(REALM_STATS.qi), section: "cultivation" },
@@ -856,7 +862,7 @@ const ruleset = {
   ],
   gm: {
     checkGuidance: "This is a xianxia cultivation game. When an action's outcome is in doubt, call for a check with the most fitting skill and pick a difficulty from the ladder; a foe or obstacle of a higher realm is at least Very Hard. The Engine rolls and names the band. Narrate exactly that band: Critical Success and Great Success add a bonus, Mixed succeeds with a cost, Failure makes things worse, Critical Failure is a disaster. Never write numbers yourself.",
-    sheetGuidance: "The sheets below are authoritative. Realm and stage are the main level: a higher realm is far stronger. Spend Qi when techniques are used, Stamina for exertion, Health for injuries. The game itself tracks Breakthrough progress, stages, foundation and realms from the player's rolls: never change them yourself, only narrate what the bracketed lines report. Every third stage gives an attribute point and every realm breakthrough two, with a realm title; the player spends them, so never grant attribute gains yourself. The spirit root and the best cultivation method the player knows (a breathing art, sutra, scripture or canon) set how fast qi gathers; the game applies it, so a better method is a real treasure worth seeking. Pills and epiphanies may still raise Breakthrough progress. Move Path affinity when actions fit or betray the chosen path. Give practice to a skill each time it is used well.",
+    sheetGuidance: "The sheets below are authoritative. Realm and stage are the main level: a higher realm is far stronger. Spend Qi when techniques are used, Stamina for exertion, Health for injuries. The game itself tracks Breakthrough progress, stages, foundation and realms from the player's rolls: never change them yourself, only narrate what the bracketed lines report. Every realm has a lifespan (Mortal 80, Body Tempering 100, Qi Condensation 150, Foundation 250, Core 500, Nascent Soul 1000 years and beyond); the game tracks the player's age. For everyone else, keep ages in mind: old cultivators near the end of their lifespan grow desperate for a breakthrough or a longevity treasure, their qi and blood decline, and some die of old age; a young genius is prized because time is on their side. Every third stage gives an attribute point and every realm breakthrough two, with a realm title; the player spends them, so never grant attribute gains yourself. The spirit root and the best cultivation method the player knows (a breathing art, sutra, scripture or canon) set how fast qi gathers; the game applies it, so a better method is a real treasure worth seeking. Pills and epiphanies may still raise Breakthrough progress. Move Path affinity when actions fit or betray the chosen path. Give practice to a skill each time it is used well.",
     worldGuidance: "A cultivation world of sects, clans, spirit beasts and realms from Body Tempering to Immortal Ascension. Treasures are graded Mortal, Spirit, Earth, Immortal and Heaven, each Early, Mid or Late. Spirit stones are the currency of cultivators; mortals use silver. When a foe falls in a fight told in the story, the game rolls its loot itself and lists it in a bracketed line: narrate exactly that and add nothing. For other finds (a chest, a reward, a battle-screen win), use the loot tag to roll the realm-band table: mortal_loot (Mortal, Body Tempering), foundation_loot (Qi Condensation, Foundation Establishment), core_loot (Core Formation, Nascent Soul), soul_loot (Soul Transformation, Void Refinement), or immortal_loot (Immortal Ascension); add nothing beyond the roll. On Hard and Very Hard, foes hit harder and drain more qi and stamina, and stronger foes press both advantages, so narrate that pressure without inventing extra numbers. Fights are usually narrated in the story: the player's move is already rolled, and any damage the player takes is given in a bracketed line; narrate it and do not start a battle screen. A foe's strong technique (power 3 or more) cannot be used again for a turn or more, one turn per three points of power, the same rule the player follows.",
     sheetSummary: {
       fields: ["realm", "stage", "spirit_root", "path"],

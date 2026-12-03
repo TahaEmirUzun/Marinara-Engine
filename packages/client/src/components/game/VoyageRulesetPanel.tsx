@@ -543,6 +543,18 @@ function StatsTab({ ctx }: { ctx: PanelContext }) {
                   {speed.manual ? `, ${speed.manual.name} ×${speed.manual.speed}` : ", no cultivation method"})
                 </span>
                 {foundation > 0 && <span>Foundation {foundation}/{VOYAGE_FOUNDATION_MAX}</span>}
+                {(() => {
+                  const age = Number(fieldValue(ctx, "age") ?? 0) || 0;
+                  if (!age) return null;
+                  const span = voyageLifespan(definition, voyageRealmIndex(definition, fieldValue(ctx, "realm")));
+                  const penalty = voyageAgePenalty(age, span);
+                  return (
+                    <span className={penalty ? "text-amber-300/80" : undefined} title="Past 70% of the lifespan, breakthroughs get harder">
+                      Age {age} / lifespan {span}
+                      {penalty ? " · qi and blood declining" : ""}
+                    </span>
+                  );
+                })()}
               </div>
             );
           })()}
@@ -1037,6 +1049,24 @@ export const VOYAGE_REALM_TITLES = [
  *  paced by realms the way Tale of Immortal paces its attribute gains). */
 export const VOYAGE_STAGE_POINTS_EVERY = 3;
 export const VOYAGE_REALM_POINTS = 2;
+
+/** Lifespan by realm when a ruleset gives none (years); each great realm roughly doubles it. */
+export const VOYAGE_LIFESPANS = [80, 100, 150, 250, 500, 1000, 2000, 5000, 10000];
+/** How much harder a breakthrough gets as qi and blood decline: a rung past 70% of the lifespan,
+ *  two past 85% (Tale of Immortal's ageing; the genre's old masters racing their own deaths). */
+export function voyageAgePenalty(age: number, lifespan: number): number {
+  if (!(age > 0) || !(lifespan > 0)) return 0;
+  const used = age / lifespan;
+  return used >= 0.85 ? 2 : used >= 0.7 ? 1 : 0;
+}
+export function voyageLifespan(definition: RulesetDefinition, realmIndex: number): number {
+  const derived = definition.sheet.derived?.find((d) => d.id === "lifespan") as
+    | { table?: Record<string, number> }
+    | undefined;
+  const realms = (definition.sheet.fields?.find((f) => f.id === "realm") as { values?: string[] } | undefined)?.values ?? [];
+  const fromTable = derived?.table?.[realms[realmIndex] ?? ""];
+  return Number(fromTable) || VOYAGE_LIFESPANS[Math.min(Math.max(0, realmIndex), VOYAGE_LIFESPANS.length - 1)]!;
+}
 
 /** The most foundation a realm can hold (the ruleset's field may set its own). */
 export const VOYAGE_FOUNDATION_MAX = 20;

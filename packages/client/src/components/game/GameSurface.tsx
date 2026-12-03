@@ -316,7 +316,7 @@ import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } fr
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
 import { reputationLabel } from "./reputation-label";
 import { VOYAGE_FIGHT_WORDS, VOYAGE_SCENE_ATTACK, voyageDamageType, voyageDamageTypeOf, voyagePlayerResists, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
-import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageFoundationEase, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
+import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageFoundationEase, voyageAgePenalty, voyageLifespan, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
 import { GameProgressClocks } from "./GameProgressClocks";
@@ -8430,6 +8430,7 @@ function GameSurfaceComponent({
         xp?: { name: string; xp: number; level: number } | null;
         technique?: string | null;
         skill?: string | null;
+        minutesPassed?: number;
       }>("/game/voyage-keeper", {
         chatId,
         messageId: message.id,
@@ -8505,6 +8506,25 @@ function GameSurfaceComponent({
               toast.success(`Reward: ${rewardLines.join(", ")}`, { description: result.quest.name });
               voyageNoteRef.current += `\n[${finished ? "Quest completed" : "Quest step done"}: ${result.quest.name}. The game has already given: ${rewardLines.join(", ")}. Mention it if it fits; add no other reward.]`;
             }
+          }
+        }
+        // Fork voyage-ui: the story's time ages the player; a full year adds one to their age.
+        const passed = Number(result.minutesPassed ?? 0) || 0;
+        if (passed > 0) {
+          const cached = queryClient.getQueryData(chatKeys.detail(chatId)) as { metadata?: unknown } | undefined;
+          const meta = (typeof cached?.metadata === "string" ? JSON.parse(cached.metadata) : cached?.metadata ?? {}) as Record<string, unknown>;
+          const total = (Number(meta.voyageAgeMinutes ?? 0) || 0) + passed;
+          const years = Math.floor(total / 525600);
+          await api
+            .patch(`/chats/${chatId}/metadata`, { voyageAgeMinutes: total - years * 525600 })
+            .then(() => queryClient.invalidateQueries({ queryKey: chatKeys.detail(chatId) }))
+            .catch(() => undefined);
+          const ageSheet = rulesetSheetForRef.current?.(player?.id ?? null);
+          if (years > 0 && ageSheet?.status === "ok" && ageSheet.envelope) {
+            const build = ageSheet.envelope.build as { fields?: Record<string, string | number | boolean> };
+            const age = (Number(build.fields?.age ?? 0) || 18) + years;
+            await ageSheet.onEnvelopeSave({ ...ageSheet.envelope, build: { ...ageSheet.envelope.build, fields: { ...(build.fields ?? {}), age } } });
+            toast.info(`${years === 1 ? "A year passes" : `${years} years pass`}: you are ${age}.`);
           }
         }
         if (result.skill) {
@@ -12740,8 +12760,16 @@ function GameSurfaceComponent({
         const ease = voyageFoundationEase(realm?.fields?.foundation);
         if (ease > 0) prep.push(`a ${ease > 1 ? "solid" : "sound"} foundation`);
         const helps = prep.length - (fails > 0 ? 1 : 0) + fails - (ease > 0 ? 1 : 0) + ease;
-        baseIndex = Math.max(1, Math.min(ladder.length - 1, normalIndex + Math.floor(realmIndex / 2) - helps));
+        // Age: past 70% of the realm's lifespan qi and blood decline and the gate gets narrower.
+        const age = Number(realm?.fields?.age ?? 0) || 0;
+        const span = voyageLifespan(definition, realmIndex);
+        const agePenalty = voyageAgePenalty(age, span);
+        baseIndex = Math.max(1, Math.min(ladder.length - 1, normalIndex + Math.floor(realmIndex / 2) - helps + agePenalty));
         breakthroughPrep = prep.length ? ` Helped by ${prep.join(", ")}.` : " Unprepared: no pill, no qi-rich place.";
+        if (agePenalty) {
+          breakthroughPrep += ` Held back by age: ${age} of a ${span}-year lifespan, qi and blood are declining.`;
+          toast.warning(`Age weighs on the breakthrough (${age} of ${span} years).`);
+        }
         if (prep.length) toast.info(`Breakthrough helped by ${prep.join(", ")}.`);
       }
       // A technique's power makes the same task easier: a step down for every three points.
