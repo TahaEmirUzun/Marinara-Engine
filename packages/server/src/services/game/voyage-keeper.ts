@@ -87,7 +87,7 @@ export function buildKeeperMessages(ctx: KeeperContext): Array<{ role: "system" 
     "- objective_done: true only if the current objective of a listed quest was clearly finished in this turn.",
     "- arrived_at: the exact name of a place from the PLACES list that the player character clearly arrived at in this turn, otherwise null. Never a place only mentioned or planned.",
     "- fight_started: true only if a real fight broke out in this turn (someone attacked, or the player attacked) and it is not over by the end of the reply. A threat, a challenge or a spar only talked about is false.",
-    "- minutes_passed: how much in-world time this turn took, in minutes (a short talk 5, a lesson 60, a journey 120, a night's sleep 480).",
+    "- minutes_passed: how much in-world time this turn took, in minutes (a short talk 5, a lesson 60, a journey 120, a night's sleep 480, a week of travel 10080, a month of closed-door seclusion 43200, a year 525600).",
     "- technique_found: the name of a martial art, technique or cultivation method the player character clearly obtained (a manual picked up, a scroll found) or was taught in this turn, otherwise null.",
     "- skill_learned: only if UNLEARNED SKILLS lists one, the exact name of one of those skills the player character was clearly taught (an elder shows them herb lore), studied from a book, or plainly learned by doing in this turn, otherwise null. Never a skill only mentioned or wished for.",
     "When unsure, leave it out. Reply with the JSON object only.",
@@ -223,7 +223,7 @@ export function readKeeperReport(raw: unknown, ctx: KeeperContext): KeeperReport
   }
 
   const minutesRaw = Number(data.minutes_passed ?? data.minutesPassed ?? 0);
-  const minutesPassed = Number.isFinite(minutesRaw) ? Math.max(0, Math.min(24 * 60, Math.round(minutesRaw))) : 0;
+  const minutesPassed = Number.isFinite(minutesRaw) ? Math.max(0, Math.min(365 * 24 * 60, Math.round(minutesRaw))) : 0;
 
   return {
     gained,
