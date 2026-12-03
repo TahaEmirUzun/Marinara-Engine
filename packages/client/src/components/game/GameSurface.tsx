@@ -12521,8 +12521,11 @@ function GameSurfaceComponent({
         void api.patch(`/chats/${activeChatId}/metadata`, { voyageCooldowns: ticked }).catch(() => undefined);
         const sent = await handleSendGameTurn(message, attachments, options);
         if (restingTurns > 0) {
+          const left = restingTurns - 1;
           toast.error(
-            `${training.skillLabel} was trained just now: rest ${restingTurns} more turn${restingTurns === 1 ? "" : "s"} before it pays again.`,
+            left > 0
+              ? `${training.skillLabel} was trained just now: no practice this time; ${left} more turn${left === 1 ? "" : "s"} before it pays again.`
+              : `${training.skillLabel} was trained just now: no practice this time; the next session pays.`,
           );
           return sent;
         }
@@ -12613,7 +12616,7 @@ function GameSurfaceComponent({
             ENEMY_DAMAGE_MULTIPLIERS[gameDifficulty as keyof typeof ENEMY_DAMAGE_MULTIPLIERS] ?? 1;
           const foe =
             voyageFoe ??
-            voyageNewFoe(ladder[baseIndex]?.label ?? chosenDifficulty, `${scene} ${message}`, healthNow.max, gameDifficulty);
+            voyageNewFoe(ladder[baseIndex]?.label ?? chosenDifficulty, `${message}\n${scene}`, healthNow.max, gameDifficulty);
           if (!voyageFoe)
             outcomeLine += `\n[A fight begins: ${foe.name}, a ${foe.tier} foe with ${foe.maxHp} health.]`;
           const turn = voyageFightTurn({
@@ -12625,6 +12628,7 @@ function GameSurfaceComponent({
           });
           nextFoe = turn.foe;
           fightQi = turn.qiReward;
+          let lootLine = "";
           if (turn.defeated) {
             // The foe's drops, rolled by the game from the ruleset's table for its realm band and put
             // in the bag before the Game Master writes, so the narration names what is really there.
@@ -12641,12 +12645,13 @@ function GameSurfaceComponent({
               }),
             ).catch(() => undefined);
             const drops = (looted?.loot ?? []).filter((drop) => drop.quantity > 0);
-            outcomeLine += drops.length
+            lootLine = drops.length
               ? `\n[Loot from ${foe.name}, already in the bag: ${drops.map((drop) => `${drop.quantity} x ${drop.name}`).join(", ")}. Narrate finding exactly these; add nothing else.]`
               : `\n[${foe.name} carried nothing of value. Do not invent loot.]`;
             if (drops.length) toast.success(`Loot: ${drops.map((drop) => `${drop.quantity}× ${drop.name}`).join(", ")}`);
           }
           if (turn.lines.length > 0) outcomeLine += `\n[${turn.lines.join(" ")} Do not change these numbers.]`;
+          outcomeLine += lootLine;
           if (turn.playerDamage > 0) voyagePendingHarm = { amount: turn.playerDamage, foe: foe.name };
         } else if (voyageFoe) {
           // No fight in the words or the scene for three turns: the foe has gone.

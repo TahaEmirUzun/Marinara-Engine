@@ -62,6 +62,7 @@ export function voyageFoeName(text: string): string {
 
 export function voyageNewFoe(
   rung: string,
+  /** The player's words first (the foe they name), then the scene. */
   scene: string,
   playerMaxHealth: number,
   gameDifficulty: string,
@@ -73,7 +74,7 @@ export function voyageNewFoe(
   );
   return {
     id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
-    name: voyageFoeName(scene),
+    name: scene.split("\n").map(voyageFoeName).find((name) => name !== "Foe") ?? "Foe",
     tier,
     hp: maxHp,
     maxHp,
