@@ -31,6 +31,12 @@ export const VOYAGE_TITLES: VoyageTitle[] = [
   { id: "sect-pillar", name: "Pillar of the Sect", rarity: "epic", needs: (d) => (d.quests ?? 0) >= 10, skills: { persuasion: 3, lore: 2 }, abilities: { cha: 1 }, says: "10 quests done: Persuasion +3, Lore +2, CHA +1" },
   { id: "giant-killer", name: "Giant Killer", rarity: "epic", needs: (d) => (d.bosses ?? 0) >= 1, skills: { qi_control: 2, endurance: 2 }, abilities: { str: 1 }, says: "a boss beaten: Qi Control +2, Endurance +2, STR +1" },
   { id: "beloved", name: "Beloved of the Jianghu", rarity: "epic", needs: (d) => (d.bonds ?? 0) >= 3, skills: { persuasion: 2, insight: 2 }, abilities: { cha: 1 }, says: "3 people Allied or Devoted: Persuasion +2, Insight +2, CHA +1" },
+  { id: "rising-star", name: "Rising Star", rarity: "common", needs: (d) => (d.foes ?? 0) >= 1 && (d.quests ?? 0) >= 1, skills: { insight: 1 }, says: "1 foe beaten and 1 quest done: Insight +1" },
+  { id: "iron-wall", name: "Iron Wall", rarity: "rare", needs: (d) => (d.foes ?? 0) >= 30, skills: { endurance: 3 }, abilities: { con: 1 }, says: "30 foes beaten: Endurance +3, CON +1" },
+  { id: "friend-of-many", name: "Friend of Many", rarity: "rare", needs: (d) => (d.bonds ?? 0) >= 6, skills: { persuasion: 2, insight: 1 }, says: "6 people Allied or Devoted: Persuasion +2, Insight +1" },
+  { id: "scourge-of-elites", name: "Scourge of Elites", rarity: "epic", needs: (d) => (d.elites ?? 0) >= 5, skills: { intimidation: 3 }, abilities: { str: 1, dex: 1 }, says: "5 elite foes beaten: Intimidation +3, STR +1, DEX +1" },
+  { id: "hero-nine-rivers", name: "Hero of the Nine Rivers", rarity: "legendary", needs: (d) => (d.quests ?? 0) >= 25, skills: { persuasion: 4, lore: 3 }, abilities: { cha: 2 }, says: "25 quests done: Persuasion +4, Lore +3, CHA +2" },
+  { id: "calamity-slayer", name: "Calamity Slayer", rarity: "legendary", needs: (d) => (d.bosses ?? 0) >= 3, skills: { qi_control: 3, endurance: 3 }, abilities: { str: 2 }, says: "3 bosses beaten: Qi Control +3, Endurance +3, STR +2" },
   { id: "heaven-defier", name: "Heaven-Defier", rarity: "legendary", needs: (d) => (d.defiedHeaven ?? 0) >= 1, skills: { qi_control: 3, insight: 2 }, abilities: { wis: 2 }, says: "a breakthrough against Heroic odds or old age: Qi Control +3, Insight +2, WIS +2" },
 ];
 
