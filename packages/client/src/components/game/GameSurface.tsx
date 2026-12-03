@@ -12577,7 +12577,7 @@ function GameSurfaceComponent({
       }
       // A rest (the sheet's Meditate or Seclusion button, or written out) recovers once the turn is
       // answered; meditating also rolls Qi Control, so it gathers a little qi as any meditation does.
-      const restId = picked?.rest ?? (picked ? null : voyageTypedRest(message));
+      const restId = picked?.rest ?? (picked?.train ? null : voyageTypedRest(message));
       if (restId && !guessed) guessed = { skill: "qi_control", skillLabel: "Qi Control" };
       if (!guessed) {
         if (Object.keys(voyageCooldowns).length > 0) {
