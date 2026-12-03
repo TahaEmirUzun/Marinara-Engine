@@ -105,7 +105,8 @@ export function applyGameWidgetUpdate(widgets: HudWidget[], update: WidgetUpdate
 
     // Handle list/inventory add/remove
     if (w.type === "list") {
-      let nextItems = [...(newConfig.items ?? [])];
+      // A whole list given at once (the HUD's people list following NPC reputations) replaces it.
+      let nextItems = Array.isArray(changes.items) ? [...changes.items] : [...(newConfig.items ?? [])];
       if (changes.remove) {
         nextItems = removeListWidgetItem(nextItems, changes.remove);
       }

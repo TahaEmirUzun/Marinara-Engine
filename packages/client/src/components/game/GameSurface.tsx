@@ -314,6 +314,7 @@ import { GameInput } from "./GameInput";
 import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
+import { reputationLabel } from "./reputation-label";
 import { VOYAGE_FIGHT_WORDS, VOYAGE_SCENE_ATTACK, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
 import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageFoundationEase, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
@@ -11874,6 +11875,34 @@ function GameSurfaceComponent({
     for (const update of updates) next = applyWidgetUpdate(update);
     syncHudWidgetsToChatCache(next);
   }, [voyagePlayerRuleset, hudWidgets, replaySessionNumber, applyWidgetUpdate, syncHudWidgetsToChatCache]);
+  // Fork voyage-ui: a HUD list about the people around the player ("Rivals & Allies") follows the
+  // tracked NPC reputations and their named stages, so it changes when a [reputation:] tag lands
+  // instead of waiting for the Game Master to rewrite it. Lines about anyone else stay as written.
+  useEffect(() => {
+    if (replaySessionNumber !== null || hudWidgets.length === 0) return;
+    const npcs = (Array.isArray(chatMeta.gameNpcs) ? (chatMeta.gameNpcs as GameNpc[]) : []).filter(
+      (npc) => typeof npc?.name === "string" && npc.name.trim() && Number(npc.reputation ?? 0) !== 0,
+    );
+    if (npcs.length === 0) return;
+    const ranked = [...npcs].sort((a, b) => Math.abs(b.reputation ?? 0) - Math.abs(a.reputation ?? 0)).slice(0, 8);
+    const names = new Set(npcs.map((npc) => npc.name.trim().toLowerCase()));
+    const npcLines = ranked.map((npc) => {
+      const rep = Math.round(npc.reputation ?? 0);
+      return `${npc.name.trim()}: ${reputationLabel(rep).text} (${rep > 0 ? "+" : ""}${rep})`;
+    });
+    let next = hudWidgets;
+    let changed = false;
+    for (const widget of hudWidgets) {
+      if (widget.type !== "list" || !/rival|all(y|ies)|relation|bond|enem(y|ies)|friend/i.test(widget.label)) continue;
+      const current = (widget.config.items ?? []) as string[];
+      const others = current.filter((line) => !names.has(String(line).split(":")[0]!.trim().toLowerCase()));
+      const items = [...npcLines, ...others];
+      if (items.length === current.length && items.every((line, index) => line === current[index])) continue;
+      next = applyWidgetUpdate({ widgetId: widget.id, changes: { items } });
+      changed = true;
+    }
+    if (changed) syncHudWidgetsToChatCache(next);
+  }, [chatMeta.gameNpcs, hudWidgets, replaySessionNumber, applyWidgetUpdate, syncHudWidgetsToChatCache]);
   const voyageShortcuts = useMemo(() => {
     // Fork voyage-ui: a ruleset game offers its own sheet: skills with their check bonus, learned
     // techniques with theirs, and the bag. Picking one also picks the check the action rolls.
