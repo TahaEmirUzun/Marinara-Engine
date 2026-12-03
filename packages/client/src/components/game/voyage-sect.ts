@@ -47,6 +47,8 @@ export interface VoyageSectOffer {
   locked?: string;
   /** P3-23: what it is, line by line, for the pavilion's detail view. */
   details?: string[];
+  /** P3-25: the shelf it goes on (weapon, armor, accessory, pill; a method, or the art's skill). */
+  group?: string;
 }
 
 /** Cultivation sessions one rental of a Spirit Peak cave lasts. */
@@ -123,6 +125,7 @@ export function voyageSectOffers(input: {
       tier,
       item: book.item,
       details: itemDetails(data, tier),
+      group: data?.category ?? "item",
       ...(preview ? { locked: rankLockText } : {}),
     });
   }
@@ -150,6 +153,7 @@ export function voyageSectOffers(input: {
       tier,
       row,
       details: techniqueDetails(row, tier),
+      group: row.style === "method" ? "method" : String(row.skill ?? "other"),
       ...(preview
         ? { locked: rankLockText }
         : needs > input.realmIndex
@@ -204,4 +208,24 @@ function techniqueDetails(row: Record<string, unknown>, tier: string): string[] 
   if (skill && rank) lines.push(`Needs ${cap(rank)} ${words(skill)}`);
   lines.push(`Mastery can reach ${MASTERY_CAP_LABEL[tier] ?? "Adept"}`);
   return lines;
+}
+
+const TIER_ORDER = ["mortal", "spirit", "earth", "immortal", "heaven"];
+
+/** P3-25: the pavilion's shelves: standing first, then items by kind and arts by kind, each shelf
+ *  from the lowest grade (and price) to the highest. */
+export function voyageSectShelves(offers: readonly VoyageSectOffer[]): Array<[string, VoyageSectOffer[]]> {
+  const ITEM_SHELVES: Array<[string, string]> = [["weapon", "Weapons"], ["armor", "Armor"], ["accessory", "Accessories"], ["pill", "Pills"]];
+  const sorted = (list: VoyageSectOffer[]) =>
+    [...list].sort(
+      (a, b) => TIER_ORDER.indexOf(a.tier ?? "mortal") - TIER_ORDER.indexOf(b.tier ?? "mortal") || a.price - b.price,
+    );
+  const shelves: Array<[string, VoyageSectOffer[]]> = [["Sect standing", offers.filter((o) => o.kind === "rank" || o.kind === "cave")]];
+  for (const [id, label] of ITEM_SHELVES) shelves.push([label, sorted(offers.filter((o) => o.kind === "item" && o.group === id))]);
+  shelves.push(["Other treasures", sorted(offers.filter((o) => o.kind === "item" && !ITEM_SHELVES.some(([id]) => id === o.group)))]);
+  shelves.push(["Cultivation methods", sorted(offers.filter((o) => o.kind === "technique" && o.group === "method"))]);
+  const skills = [...new Set(offers.filter((o) => o.kind === "technique" && o.group !== "method").map((o) => o.group ?? "other"))];
+  for (const skill of skills)
+    shelves.push([`${cap(words(skill))} arts`, sorted(offers.filter((o) => o.kind === "technique" && o.group === skill))]);
+  return shelves.filter(([, list]) => list.length > 0);
 }

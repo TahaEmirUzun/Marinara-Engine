@@ -30,7 +30,7 @@ import {
 import { cn, getAvatarCropStyle } from "../../lib/utils";
 import type { CharacterSheetCard, GameCharacterSheetRuleset } from "./GameCharacterSheet";
 import { RulesetItemDetails } from "./GameInventory";
-import { voyageSectOffers, voyageSectRank, type VoyageSectOffer } from "./voyage-sect";
+import { voyageSectOffers, voyageSectRank, voyageSectShelves, type VoyageSectOffer } from "./voyage-sect";
 import {
   VOYAGE_MASTERY_LABELS,
   voyageMasteryIndex,
@@ -799,11 +799,7 @@ function SectTab({ ctx }: { ctx: PanelContext }) {
       (kind === "all" || offer.kind === kind || (kind === "cave" && offer.kind === "rank")) &&
       (!query.trim() || offer.name.toLowerCase().includes(query.trim().toLowerCase())),
   );
-  const groups: Array<[string, VoyageSectOffer[]]> = [
-    ["Sect standing", shown.filter((o) => o.kind === "rank" || o.kind === "cave")],
-    ["Pills and treasures", shown.filter((o) => o.kind === "item")],
-    ["Scripture Hall techniques", shown.filter((o) => o.kind === "technique")],
-  ];
+  const groups = voyageSectShelves(shown);
   return (
     <div className="flex min-h-full flex-col">
       <div className="rounded-2xl bg-white/[0.05] p-4">
@@ -873,7 +869,12 @@ function SectTab({ ctx }: { ctx: PanelContext }) {
                             {offer.tier}
                           </span>
                         )}
-                        <span>{offer.details?.[0]?.replace(/^Grade: /, "") ?? offer.note}</span>
+                        {/* The grade is already the coloured word in front: say only what kind it is. */}
+                        <span>
+                          {offer.details?.[0]
+                            ? offer.details[0].replace(/^Grade: /, "").split(" · ").slice(1).join(" · ")
+                            : offer.note}
+                        </span>
                       </span>
                     }
                     right={buy}

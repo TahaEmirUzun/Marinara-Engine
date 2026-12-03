@@ -12845,6 +12845,27 @@ function GameSurfaceComponent({
     setVoyageCooldowns((chatMeta.voyageCooldowns as Record<string, number> | undefined) ?? {});
     setVoyageFoe((chatMeta.voyageFoe as VoyageFoe | null) ?? null);
   }, [activeChatId, chatMeta.voyageCooldowns, chatMeta.voyageFoe]);
+  // Fork voyage-ui: a story fight ends with the player's defeat too (a knockout, the battle screen's
+  // "party defeated", or health at 0): the foe is let go, so the fight chip does not linger after the
+  // player wakes somewhere else.
+  const clearVoyageFoe = useCallback(() => {
+    setVoyageFoe(null);
+    if (activeChatId) void api.patch(`/chats/${activeChatId}/metadata`, { voyageFoe: null }).catch(() => undefined);
+  }, [activeChatId]);
+  useEffect(() => {
+    if (!voyageFoe) return;
+    const text = latestAssistantMsg?.content ?? "";
+    const playerId = partyMembersRef.current.find((member) => member.id.startsWith("persona:"))?.id ?? partyMembersRef.current[0]?.id;
+    const sheet = rulesetSheetForRef.current?.(playerId ?? null);
+    let health: number | null = null;
+    if (sheet?.status === "ok" && sheet.envelope) {
+      const pool = readRulesetLive(sheet.definition, sheet.envelope.build, sheet.live, sheet.items).pools.find((p) => p.key === "health");
+      if (pool) health = pool.value;
+    }
+    const recent = messages.slice(-4).map((message) => String(message.content ?? "")).join("\n");
+    if (health === 0 || /OUTCOME:\s*DEFEAT|party has been defeated|\[Defeat:/i.test(`${recent}\n${text}`)) clearVoyageFoe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latestAssistantMsg?.id, messages.length]);
   const [voyageCheckDifficulty, setVoyageCheckDifficulty] = useState<string>("auto");
   const handleSendWithVoyageCheck = useCallback(
     async (
@@ -16360,6 +16381,15 @@ function GameSurfaceComponent({
                                       className="rounded-full border border-rose-400/30 bg-rose-500/15 px-2 py-0.5 text-rose-100"
                                     >
                                       {voyageFoe.name} {voyageFoe.hp}/{voyageFoe.maxHp}
+                                      <button
+                                        type="button"
+                                        aria-label="End this fight"
+                                        title="The fight is over: let the foe go"
+                                        onClick={clearVoyageFoe}
+                                        className="ml-1.5 text-rose-200/70 hover:text-white"
+                                      >
+                                        ×
+                                      </button>
                                     </span>
                                   )}
                                 </div>
