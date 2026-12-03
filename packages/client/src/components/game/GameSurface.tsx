@@ -315,7 +315,7 @@ import { GameMapPanel, MobileMapButton } from "./GameMap";
 import { VoyageDrawer, VoyageTopBar, buildVoyageHudEntries, useVoyageLayout } from "./VoyageHud";
 import { VoyageCharacterPanel, marinaraSkills } from "./VoyageCharacterPanel";
 import { reputationLabel } from "./reputation-label";
-import { VOYAGE_FIGHT_WORDS, VOYAGE_SCENE_ATTACK, voyageDamageType, voyagePlayerResists, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
+import { VOYAGE_FIGHT_WORDS, VOYAGE_SCENE_ATTACK, voyageDamageType, voyageDamageTypeOf, voyagePlayerResists, voyageFightTurn, voyageFoeLootTable, voyageNewFoe, type VoyageFoe } from "./voyage-story-fight";
 import { VoyageRulesetPanel, VOYAGE_TRAIN_REST, VOYAGE_TRAINING_WORDS, voyageRealmIndex, voyageApplyTraining, voyageBreakthroughStep, voyageCultivationStep, voyageFoundationEase, voyageGuessCheck, voyageTypedRest, VOYAGE_REST_TURNS, voyageGuessDifficulty, voyageTechniqueCooldown, type VoyageCheckPick } from "./VoyageRulesetPanel";
 import { VoyageActionBar, type VoyageShortcutEntry } from "./VoyageActionBar";
 import { markDirectedRematch } from "../../hooks/use-directed-combat";
@@ -12811,7 +12811,7 @@ function GameSurfaceComponent({
             techniquePower: resting > 0 ? 0 : (check.bonus ?? 0),
             playerMax: healthNow.max,
             harmMult: rungMult * gameMult,
-            damageType: voyageDamageType(check.source ? `${check.source} ${message}` : message),
+            damageType: (check.source ? voyageDamageTypeOf(check.source) : null) ?? voyageDamageType(message),
             playerResists: voyagePlayerResists(
               ((((fightSheet?.status === "ok" ? fightSheet.envelope?.build : null) as { lists?: Record<string, unknown> } | null)
                 ?.lists?.traits ?? []) as Array<Record<string, unknown>>).map((row) => String(row.name ?? "")),

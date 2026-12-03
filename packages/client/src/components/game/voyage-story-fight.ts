@@ -92,7 +92,13 @@ export function voyageNewFoe(
   return {
     id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
     name: named ?? scene.split("\n").map(voyageFoeName).find((name) => name !== "Foe") ?? "Foe",
-    ...voyageFoeTraits(`${named ?? scene.split("\n").map(voyageFoeName).find((name) => name !== "Foe") ?? ""} ${firstLine}`),
+    ...(() => {
+      // What the foe is: its name first; else the player's words without what the blow is made with.
+      const foeName = named ?? scene.split("\n").map(voyageFoeName).find((name) => name !== "Foe") ?? "";
+      const byName = voyageFoeTraits(foeName);
+      if (byName.weak || byName.resist || byName.immune) return byName;
+      return voyageFoeTraits(firstLine.replace(/\b(?:with|using|by)\b[^.!?\n]*/gi, " ").replace(/^use\s+[^.!?\n]*?\s+to\b/i, " "));
+    })(),
     tier,
     hp: maxHp,
     maxHp,
@@ -125,7 +131,7 @@ const DAMAGE_WORDS: Array<[string, RegExp]> = [
   ["ice", /\b(ice|frost|frozen|snow|cold|glacier)/i],
   ["lightning", /\b(thunder|lightning|storm)/i],
   ["poison", /\b(poison|venom|toxic|plague)/i],
-  ["soul", /\b(soul|ghost|spirit sense|divine sense|mind)/i],
+  ["soul", /\b(soul|spirit sense|divine sense|mind)/i],
   ["holy", /\b(holy|buddha|golden light|purif|righteous|lotus light|vajra)/i],
   ["blood", /\b(blood|demon claw|devour)/i],
   ["sword qi", /\b(sword qi|sword intent|sword light)/i],
@@ -133,8 +139,15 @@ const DAMAGE_WORDS: Array<[string, RegExp]> = [
   ["blunt", /\b(palm|fist|stomp|mountain|hammer|elephant)/i],
   ["slash", /\b(sword|blade|saber|slash|claw|cut)/i],
 ];
+/** The damage type a technique's own name says, or null when it says none. */
+export function voyageDamageTypeOf(name: string): string | null {
+  return DAMAGE_WORDS.find(([, words]) => words.test(name))?.[0] ?? null;
+}
 export function voyageDamageType(text: string): string {
-  return DAMAGE_WORDS.find(([, words]) => words.test(text))?.[0] ?? "blunt";
+  // "attack the ghost with my sword": what the blow is made with decides, not what it hits.
+  const made = text.match(/\b(?:with|using|by)\b([^.!?\n]*)/i)?.[1];
+  const from = (hay: string) => DAMAGE_WORDS.find(([, words]) => words.test(hay))?.[0];
+  return (made && from(made)) ?? from(text) ?? "blunt";
 }
 const FOE_KINDS: Array<{ words: RegExp; weak?: string[]; resist?: string[]; immune?: string[]; attack: string }> = [
   { words: /\b(ghost|wraith|specter|spectre|corpse|undead|zombie|jiangshi|phantom)/i, weak: ["holy", "fire"], resist: ["slash", "pierce", "blunt"], immune: ["poison"], attack: "soul" },
