@@ -2,7 +2,9 @@
 // Game: Input Bar (send message, roll dice, attach files, emoji)
 // ──────────────────────────────────────────────
 import { useState, useRef, useEffect, useCallback, useMemo, type KeyboardEvent } from "react";
-import { Send, Dices, Paperclip, Smile, Users, MessageCircle, MessageSquare, Languages, Play } from "lucide-react";
+import { Send, Dices, Paperclip, Smile, Users, MessageCircle, MessageSquare, Languages, Play, WandSparkles, Square } from "lucide-react";
+import { toast } from "sonner";
+import { api } from "../../lib/api-client";
 import { cn } from "../../lib/utils";
 import { EmojiPicker } from "../ui/EmojiPicker";
 import { SpeechToTextButton } from "../ui/SpeechToTextButton";
@@ -79,6 +81,30 @@ interface GameInputProps {
 }
 
 const QUICK_DICE = ["d20", "d6", "2d6", "d10", "d100", "d4", "d8", "d12"];
+
+/** Fork voyage-ui: how the Generate button asks for the player's next move. */
+const VOYAGE_MOVE_PROMPT = [
+  "<instruction>",
+  "Write {{user}}'s next move in this game, the way the player types it into the box.",
+  "First person, present tense, 1 to 3 short sentences: what {{user}} does and, if they speak, what they say in quotes.",
+  "Make it a concrete, sensible step for the current scene: answer the last question asked, follow up on what was just learned, pursue an open goal, or pick one of the offered options in your own words. Use the names, places, techniques and items already in the story.",
+  "Stay true to {{user}}: {{persona_description}}",
+  "Player's direction for this move (follow it if given): {{impersonate_direction}}",
+  "Write ONLY the move. Do not narrate what happens next, how others react, or whether it works. No GM text, no lists, no options, no headings.",
+  "</instruction>",
+].join("\n");
+
+/** Keeps the move a move: drops a speaker label, a list of options or the narration a small model may add. */
+function voyageTrimMove(raw: string): string {
+  let text = raw.replace(/<[^>]+>/g, " ").trim();
+  text = text.replace(/^\s*(\{\{user\}\}|[A-Z][\w ]{0,30}):\s*/, "");
+  const cut = text.search(/\n\s*(?:[*\-\u2022]\s|\d+[.)]\s|what do you do|#)/i);
+  if (cut > 0) text = text.slice(0, cut);
+  text = text.split(/\n{2,}/)[0] ?? text;
+  const sentences = text.match(/[^.!?]+[.!?]+["\u201d']?|[^.!?]+$/g) ?? [text];
+  text = sentences.slice(0, 4).join("").trim();
+  return text.replace(/^"([^"]*)"$/, "$1").trim();
+}
 
 function readGameInputDraft(storageKey: string | null): string {
   if (!storageKey) return "";
@@ -415,6 +441,74 @@ export function GameInput({
     },
     [updateText],
   );
+
+  // Fork voyage-ui: "Generate" writes the player's next move into the box, like SillyTavern's
+  // impersonate. Words already in the box steer it; nothing is sent until the player sends it.
+  const [isGeneratingMove, setIsGeneratingMove] = useState(false);
+  const generateAbortRef = useRef<AbortController | null>(null);
+  const handleGenerateMove = useCallback(async () => {
+    if (!draftKey) return;
+    if (generateAbortRef.current) {
+      generateAbortRef.current.abort();
+      void api.post("/generate/abort", { chatId: draftKey }).catch(() => undefined);
+      return;
+    }
+    if (disabled) return;
+    const direction = text.trim();
+    const controller = new AbortController();
+    generateAbortRef.current = controller;
+    setIsGeneratingMove(true);
+    let written = "";
+    let failure: string | null = null;
+    const show = (value: string) => {
+      const clean = value.replace(/^\s*(\{\{user\}\}|[A-Z][\w ]{0,30}):\s*/, "").replace(/^["\s]+|["\s]+$/g, "");
+      setText(clean);
+    };
+    try {
+      for await (const event of api.streamEvents(
+        "/generate",
+        {
+          chatId: draftKey,
+          connectionId: null,
+          impersonate: true,
+          impersonateDraft: true,
+          impersonateBlockAgents: true,
+          ...(direction ? { userMessage: direction } : {}),
+          impersonatePromptTemplate: VOYAGE_MOVE_PROMPT,
+          userTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "",
+          streaming: true,
+        },
+        controller.signal,
+      )) {
+        if (event.type === "token" && typeof event.data === "string") written += event.data;
+        else if (event.type === "content_replace" && typeof event.data === "string") written = event.data;
+        else if (event.type === "impersonate_draft") {
+          const finished = (event.data as { text?: unknown } | null)?.text;
+          if (typeof finished === "string") written = finished;
+        } else if (event.type === "error") {
+          failure = typeof event.data === "string" && event.data ? event.data : "Could not write a move.";
+          break;
+        } else if (event.type === "done") break;
+        else continue;
+        show(written);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) failure = error instanceof Error ? error.message : "Could not write a move.";
+    } finally {
+      generateAbortRef.current = null;
+      setIsGeneratingMove(false);
+    }
+    if (failure) toast.error(failure);
+    const final = voyageTrimMove(written);
+    if (final) updateText(final);
+    else if (direction) updateText(direction);
+    requestAnimationFrame(() => {
+      if (!inputRef.current) return;
+      inputRef.current.style.height = "auto";
+      inputRef.current.style.height = `${Math.min(inputRef.current.scrollHeight, 120)}px`;
+      inputRef.current.focus();
+    });
+  }, [draftKey, disabled, text, updateText]);
 
   const handleTranslateDraft = useCallback(async () => {
     if (disabled || isTranslatingDraft || !text.trim()) return;
@@ -830,6 +924,28 @@ export function GameInput({
             containerRef={inputBarRef}
           />
         </div>
+
+        {draftKey && (
+          <button
+            type="button"
+            onClick={() => void handleGenerateMove()}
+            disabled={disabled && !isGeneratingMove}
+            aria-label={isGeneratingMove ? "Stop writing my move" : "Generate my move"}
+            className={cn(
+              "flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-all duration-200 active:scale-90",
+              !disabled || isGeneratingMove
+                ? "text-foreground/40 hover:bg-foreground/10 hover:text-foreground/70"
+                : "text-foreground/25",
+            )}
+            title={
+              isGeneratingMove
+                ? "Stop"
+                : "Generate my move (words in the box steer it; nothing is sent until you send)"
+            }
+          >
+            {isGeneratingMove ? <Square size={16} /> : <WandSparkles size={18} />}
+          </button>
+        )}
 
         {showDraftTranslateButton && (
           <button
