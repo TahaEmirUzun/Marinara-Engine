@@ -123,7 +123,14 @@ function voyageTrimMove(raw: string): string {
   text = text.replace(/^\s*(?:\{\{user\}\}|[A-Z][\w ]{0,30}):\s*/, "");
   const cut = text.search(/\n\s*(?:[-\u2022]\s|\d+[.)]\s|what do you do|#)/i);
   if (cut > 0) text = text.slice(0, cut);
-  text = text.split(/\n{2,}/)[0] ?? text;
+  // A paragraph ending in "saying:" or an open quote goes on into the next one, which holds the words.
+  const paragraphs = text.split(/\n{2,}/);
+  text = paragraphs[0] ?? text;
+  for (const next of paragraphs.slice(1)) {
+    const open = ((text.match(/["\u201c\u201d]/g) ?? []).length % 2 === 1) || /[:,]\s*$/.test(text);
+    if (open && /^\s*["\u201c]/.test(next)) text = `${text} ${next.trim()}`;
+    else break;
+  }
   const lines = text.split("\n");
   const kept = [lines[0] ?? ""];
   for (const line of lines.slice(1)) {
@@ -134,11 +141,16 @@ function voyageTrimMove(raw: string): string {
   const sentences = text.match(/[^.!?]+[.!?]+["\u201d']?|[^.!?]+$/g) ?? [text];
   // After the first, a sentence stays only while it is still the player's: their "I", or their words in quotes.
   const own = [sentences[0] ?? ""];
-  for (const sentence of sentences.slice(1, 4)) {
-    if (/\b(I|my|me|mine)\b|["\u201c\u201d]/.test(sentence)) own.push(sentence);
+  for (const sentence of sentences.slice(1, 5)) {
+    const insideQuote = (own.join("").match(/["\u201c\u201d]/g) ?? []).length % 2 === 1;
+    if (insideQuote || /\b(I|my|me|mine)\b|["\u201c\u201d]/.test(sentence)) own.push(sentence);
     else break;
   }
-  return own.join("").trim().replace(/^"([^"]*)"$/, "$1").trim();
+  // A quote the model never closed is closed here.
+  let move = own.join("").trim();
+  if ((move.match(/["\u201c\u201d]/g) ?? []).length % 2 === 1) move = `${move.replace(/[\s.,:;]+$/, "")}."`;
+  if (/[:,]$/.test(move)) move = `${move.slice(0, -1)}.`;
+  return move.replace(/^"([^"]*)"$/, "$1").trim();
 }
 
 /** A move reads like the player wrote it: first person, not the GM's narration. */
