@@ -82,28 +82,74 @@ interface GameInputProps {
 
 const QUICK_DICE = ["d20", "d6", "2d6", "d10", "d100", "d4", "d8", "d12"];
 
-/** Fork voyage-ui: how the Generate button asks for the player's next move. */
+/** Fork voyage-ui: how the Generate button asks for the player's next move (tested on a 12B model). */
 const VOYAGE_MOVE_PROMPT = [
   "<instruction>",
-  "Write {{user}}'s next move in this game, the way the player types it into the box.",
-  "First person, present tense, 1 to 3 short sentences: what {{user}} does and, if they speak, what they say in quotes.",
-  "Make it a concrete, sensible step for the current scene: answer the last question asked, follow up on what was just learned, pursue an open goal, or pick one of the offered options in your own words. Use the names, places, techniques and items already in the story.",
+  "STOP narrating. You are no longer the Game Master. Now write the PLAYER's next message: what {{user}} decides to do next.",
+  'Write it as the player types it: first person, starting with the word "I", 1 to 3 short sentences that show the action and, if {{user}} speaks, the exact words in quotes. Example: I step closer and ask the guard, "Who sent you here?"',
+  "Pick a concrete, sensible step for the current scene: answer the last question, follow up on what was just learned, pursue an open goal, or take one of the offered options in your own words. Use names, places, techniques and items already in the story.",
   "Stay true to {{user}}: {{persona_description}}",
-  "Player's direction for this move (follow it if given): {{impersonate_direction}}",
-  "Write ONLY the move. Do not narrate what happens next, how others react, or whether it works. No GM text, no lists, no options, no headings.",
+  'Write ONLY {{user}}\'s move. Never describe what other people do or say, never say what happens next or whether it works, no "you", no lists, no options, no headings.',
   "</instruction>",
 ].join("\n");
 
-/** Keeps the move a move: drops a speaker label, a list of options or the narration a small model may add. */
+/** With words in the box the model is told to start from them, which a small model follows far better than a hint. */
+const VOYAGE_MOVE_FROM_HINT_PROMPT = [
+  "<instruction>",
+  "STOP narrating. You are no longer the Game Master. Write the PLAYER's next message for {{user}}.",
+  "Begin your reply with exactly these words: {{impersonate_direction}}",
+  'Then finish it in 1 to 3 short sentences: how {{user}} does it, and what {{user}} says in quotes. First person. Example: I threaten the guard -> I threaten the guard, gripping my sword hilt. "Talk, or the next thing you feel is steel."',
+  "Stay true to {{user}}: {{persona_description}}",
+  "Write ONLY {{user}}'s move. Never describe what other people do or say, never say what happens next or whether it works, no lists, no options, no headings.",
+  "</instruction>",
+].join("\n");
+
+/** The player's words as the start of a first-person move. */
+function voyageHintStart(hint: string): string {
+  const text = hint.trim().replace(/[.!?]+$/, "");
+  if (/^(I|I'm|I've|I'll|My)\b/.test(text) || /^["\u201c]/.test(text)) return text;
+  if (/^i\b/.test(text)) return `I${text.slice(1)}`;
+  return `I ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+}
+
+/** Keeps the move a move: drops tags, a speaker label, options, and the narration a small model may add. */
 function voyageTrimMove(raw: string): string {
-  let text = raw.replace(/<[^>]+>/g, " ").trim();
-  text = text.replace(/^\s*(\{\{user\}\}|[A-Z][\w ]{0,30}):\s*/, "");
-  const cut = text.search(/\n\s*(?:[*\-\u2022]\s|\d+[.)]\s|what do you do|#)/i);
+  let text = raw
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\*/g, "")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+  text = text.replace(/^\s*(?:\{\{user\}\}|[A-Z][\w ]{0,30}):\s*/, "");
+  const cut = text.search(/\n\s*(?:[-\u2022]\s|\d+[.)]\s|what do you do|#)/i);
   if (cut > 0) text = text.slice(0, cut);
   text = text.split(/\n{2,}/)[0] ?? text;
+  const lines = text.split("\n");
+  const kept = [lines[0] ?? ""];
+  for (const line of lines.slice(1)) {
+    if (/^\s*(I\b|"|\u201c|my\b)/i.test(line)) kept.push(line);
+    else break;
+  }
+  text = kept.join(" ");
   const sentences = text.match(/[^.!?]+[.!?]+["\u201d']?|[^.!?]+$/g) ?? [text];
-  text = sentences.slice(0, 4).join("").trim();
-  return text.replace(/^"([^"]*)"$/, "$1").trim();
+  // After the first, a sentence stays only while it is still the player's: their "I", or their words in quotes.
+  const own = [sentences[0] ?? ""];
+  for (const sentence of sentences.slice(1, 4)) {
+    if (/\b(I|my|me|mine)\b|["\u201c\u201d]/.test(sentence)) own.push(sentence);
+    else break;
+  }
+  return own.join("").trim().replace(/^"([^"]*)"$/, "$1").trim();
+}
+
+/** A move reads like the player wrote it: first person, not the GM's narration. */
+function voyageLooksLikeMove(text: string, start: string | null): boolean {
+  const t = text.trim();
+  if (t.length < 8 || /what do you do/i.test(t)) return false;
+  if (start) {
+    const head = (value: string) => value.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/).slice(0, 3).join(" ");
+    return head(t) === head(start);
+  }
+  return /^(I|I'm|I've|I'll|My)\b/.test(t) || /^["\u201c]/.test(t);
 }
 
 function readGameInputDraft(storageKey: string | null): string {
@@ -455,16 +501,17 @@ export function GameInput({
     }
     if (disabled) return;
     const direction = text.trim();
+    const start = direction ? voyageHintStart(direction) : null;
     const controller = new AbortController();
     generateAbortRef.current = controller;
     setIsGeneratingMove(true);
     let written = "";
     let failure: string | null = null;
-    const show = (value: string) => {
-      const clean = value.replace(/^\s*(\{\{user\}\}|[A-Z][\w ]{0,30}):\s*/, "").replace(/^["\s]+|["\s]+$/g, "");
-      setText(clean);
-    };
+    let final = "";
+    const show = (value: string) => setText(value.replace(/<[^>]+>/g, "").trimStart());
     try {
+     for (let attempt = 0; attempt < 3 && !controller.signal.aborted; attempt++) {
+      written = "";
       for await (const event of api.streamEvents(
         "/generate",
         {
@@ -473,8 +520,8 @@ export function GameInput({
           impersonate: true,
           impersonateDraft: true,
           impersonateBlockAgents: true,
-          ...(direction ? { userMessage: direction } : {}),
-          impersonatePromptTemplate: VOYAGE_MOVE_PROMPT,
+          ...(start ? { userMessage: start } : {}),
+          impersonatePromptTemplate: start ? VOYAGE_MOVE_FROM_HINT_PROMPT : VOYAGE_MOVE_PROMPT,
           userTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "",
           streaming: true,
         },
@@ -492,6 +539,11 @@ export function GameInput({
         else continue;
         show(written);
       }
+      if (failure) break;
+      final = voyageTrimMove(written);
+      if (voyageLooksLikeMove(final, start)) break;
+      final = "";
+     }
     } catch (error) {
       if (!controller.signal.aborted) failure = error instanceof Error ? error.message : "Could not write a move.";
     } finally {
@@ -499,7 +551,10 @@ export function GameInput({
       setIsGeneratingMove(false);
     }
     if (failure) toast.error(failure);
-    const final = voyageTrimMove(written);
+    // The player's own words are never lost: with a hint and no clean move, the hint stays as a move.
+    if (!final && start && !controller.signal.aborted) final = `${start}.`;
+    if (!final && !failure && !controller.signal.aborted)
+      toast.info("Could not write a clean move this time. Try again, or type a few words to steer it.");
     if (final) updateText(final);
     else if (direction) updateText(direction);
     requestAnimationFrame(() => {
