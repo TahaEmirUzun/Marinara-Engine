@@ -158,9 +158,9 @@ let roots = [
   ["metal", "Metal Root", "Sharp and unyielding. Blades answer the cultivator's will.", { str: 2 }],
   ["earth", "Earth Root", "Steady and heavy. A body like a mountain.", { con: 1, str: 1 }],
   ["lightning", "Lightning Root", "A rare mutated root. Explosive speed and power.", { dex: 2 }],
-  ["dual", "Dual Root", "Two elements in balance. Versatile but slower.", { wis: 1, int: 1 }],
+  ["dual", "Dual Root", "Two elements in balance. Versatile but slower.", { wis: 1, int: 1 , str: 1 , con: 1}],
   ["mixed", "Mixed Root", "Called trash by the sects. Every gain is earned twice over.", { con: 1, cha: 1 }],
-  ["heavenly", "Heavenly Root", "One in ten thousand. The heavens favour and envy you.", { wis: 2, int: 1 }],
+  ["heavenly", "Heavenly Root", "One in ten thousand. The heavens favour and envy you.", { wis: 2, int: 1 , cha: 1, str: 1 , con: 1, dex: 1}],
 ];
 
 
@@ -171,9 +171,9 @@ const MERIDIANS = [
   ["wide", "Wide Meridians", "Unusually wide meridians: qi floods through.", { wis: 1 }, ["qi_control"]],
   ["bridge", "Life-and-Death Bridge Opened", "A rare gate opened at birth; qi circulates the whole body.", { con: 1, wis: 1 }, []],
   ["marrow", "Marrow Washed in Infancy", "A master washed your marrow as a baby; your foundation is flawless.", { con: 2 }, []],
-  ["reversed", "Reversed Meridians", "Your qi flows backwards: strange arts come easy, orthodox ones hard.", { int: 1 }, ["formations"]],
-  ["poison", "Poison-Steeped Meridians", "Soaked in poison since childhood; venom barely touches you.", { con: 1 }, ["medicine"]],
-  ["sealed", "Sealed by a Master", "A seal holds your power back. One day it breaks.", { wis: 1 }, ["insight"]],
+  ["reversed", "Reversed Meridians", "Your qi flows backwards: strange arts come easy, orthodox ones hard.", { int: 1 , wis: 1 }, ["formations"]],
+  ["poison", "Poison-Steeped Meridians", "Soaked in poison since childhood; venom barely touches you.", { con: 2 }, ["medicine"]],
+  ["sealed", "Sealed by a Master", "A seal holds your power back. One day it breaks.", { wis: 2 }, ["insight"]],
   ["blocked", "Blocked Meridians", "Blocked meridians: everyone thinks you are a cripple. A weak start with a story to tell.", { str: 1 }, ["endurance"]],
   ["crippled", "Crippled Dantian", "Your dantian was shattered. You trained the body instead.", { str: 2 }, ["athletics"]],
 ];
