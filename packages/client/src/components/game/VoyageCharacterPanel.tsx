@@ -220,7 +220,7 @@ export function VoyageCharacterPanel({
   const needsSetup = !progression && !card.gameCard && !!onSetup;
   return (
     <div className="flex min-h-0 flex-col">
-      <nav className="sticky top-0 z-10 -mx-3 -mt-3 mb-3 flex justify-center gap-5 border-b border-white/10 bg-zinc-950/95 px-3 pt-2 backdrop-blur">
+      <nav className="sticky -top-3 z-20 -mx-3 -mt-3 mb-3 flex justify-center gap-5 border-b border-white/10 bg-zinc-950 px-3 pt-2">
         {TABS.map((t) => (
           <button
             key={t.id}

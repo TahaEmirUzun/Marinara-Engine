@@ -12218,14 +12218,15 @@ function GameSurfaceComponent({
   // Fork voyage-ui: a HUD list about the people around the player ("Rivals & Allies") follows the
   // tracked NPC reputations and their named stages, so it changes when a [reputation:] tag lands
   // instead of waiting for the Game Master to rewrite it. Lines about anyone else stay as written.
-  useEffect(() => {
+    useEffect(() => {
     if (replaySessionNumber !== null || hudWidgets.length === 0) return;
-    const npcs = (Array.isArray(chatMeta.gameNpcs) ? (chatMeta.gameNpcs as GameNpc[]) : []).filter(
-      (npc) => typeof npc?.name === "string" && npc.name.trim() && Number(npc.reputation ?? 0) !== 0,
+    const allNpcs = (Array.isArray(chatMeta.gameNpcs) ? (chatMeta.gameNpcs as GameNpc[]) : []).filter(
+      (npc) => typeof npc?.name === "string" && npc.name.trim(),
     );
-    if (npcs.length === 0) return;
-    const ranked = [...npcs].sort((a, b) => Math.abs(b.reputation ?? 0) - Math.abs(a.reputation ?? 0)).slice(0, 8);
-    const names = new Set(npcs.map((npc) => npc.name.trim().toLowerCase()));
+    if (allNpcs.length === 0) return;
+    const activeNpcs = allNpcs.filter((npc) => Number(npc.reputation ?? 0) !== 0);
+    const ranked = [...activeNpcs].sort((a, b) => Math.abs(b.reputation ?? 0) - Math.abs(a.reputation ?? 0)).slice(0, 8);
+    const names = new Set(allNpcs.map((npc) => npc.name.trim().toLowerCase()));
     const npcLines = ranked.map((npc) => {
       const rep = Math.round(npc.reputation ?? 0);
       return `${npc.name.trim()}: ${reputationLabel(rep).text} (${rep > 0 ? "+" : ""}${rep})`;
@@ -12913,9 +12914,9 @@ function GameSurfaceComponent({
       attachments?: Array<{ type: string; data: string }>,
       options?: { commitPendingMove?: boolean; pendingSpatialTransition?: PendingSpatialTransition },
     ) => {
+      const message = rawMessage;
       // A picked choice ([choice: …]) is read as the words it carries, so it trains, cultivates and
       // rolls exactly as the same words typed would; it is still sent as the choice it was.
-      const message = /^\s*\[choice:\s*([\s\S]*?)\]\s*$/i.exec(rawMessage)?.[1] ?? rawMessage;
       if (activeChatId) {
         const repActions = voyageReputationFromWords(
           message,
@@ -12924,7 +12925,9 @@ function GameSurfaceComponent({
             name: npc.name,
           })),
         );
-        if (repActions.length) _updateReputation.mutate({ chatId: activeChatId, actions: repActions });
+        if (repActions.length) {
+          await _updateReputation.mutateAsync({ chatId: activeChatId, actions: repActions }).catch(() => undefined);
+        }
       }
       const voyageTakeNote = () => {
         const note = voyageNoteRef.current;
