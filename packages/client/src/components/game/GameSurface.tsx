@@ -318,6 +318,7 @@ import { reputationLabel } from "./reputation-label";
 import { voyageAwardTitles, type VoyageDeeds } from "./voyage-titles";
 import { VOYAGE_CAVE_SESSIONS, voyageSectRank, type VoyageSectOffer } from "./voyage-sect";
 import { voyageEquippedWeapon, voyageWeaponTurn } from "./voyage-weapons";
+import { voyageReputationFromWords } from "./voyage-reputation";
 import { voyageStrikeHarm, voyageTribulationFor } from "./voyage-tribulation";
 import {
   VOYAGE_MASTERY_CAP,
@@ -12915,6 +12916,16 @@ function GameSurfaceComponent({
       // A picked choice ([choice: …]) is read as the words it carries, so it trains, cultivates and
       // rolls exactly as the same words typed would; it is still sent as the choice it was.
       const message = /^\s*\[choice:\s*([\s\S]*?)\]\s*$/i.exec(rawMessage)?.[1] ?? rawMessage;
+      if (activeChatId) {
+        const repActions = voyageReputationFromWords(
+          message,
+          (Array.isArray(chatMeta.gameNpcs) ? (chatMeta.gameNpcs as GameNpc[]) : []).map((npc) => ({
+            id: npc.id,
+            name: npc.name,
+          })),
+        );
+        if (repActions.length) _updateReputation.mutate({ chatId: activeChatId, actions: repActions });
+      }
       const voyageTakeNote = () => {
         const note = voyageNoteRef.current;
         voyageNoteRef.current = "";
@@ -13476,6 +13487,8 @@ function GameSurfaceComponent({
       return sent;
     },
     [
+      chatMeta.gameNpcs,
+      _updateReputation,
       activeChatId,
       gameRuleset,
       handleSendGameTurn,
